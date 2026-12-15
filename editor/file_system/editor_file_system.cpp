@@ -1758,6 +1758,8 @@ void EditorFileSystem::_notification(int p_what) {
 				set_process(false);
 			}
 
+			EditorHelp::stop_script_doc_regeneration();
+
 			if (filesystem) {
 				memdelete(filesystem);
 			}
