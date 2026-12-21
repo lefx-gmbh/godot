@@ -760,7 +760,7 @@ void Node3D::set_rotation_order(EulerOrder p_order) {
 
 	uint32_t dirty = _read_dirty_mask();
 	if ((dirty & DIRTY_EULER_ROTATION_AND_SCALE)) {
-		_update_rotation_and_scale();
+		// The local transform is valid. Rotation and scale are recomputed in the new order when read.
 	} else if ((dirty & DIRTY_LOCAL_TRANSFORM)) {
 		data.euler_rotation = Basis::from_euler(data.euler_rotation, data.euler_rotation_order).get_euler_normalized(p_order);
 		transform_changed = true;
