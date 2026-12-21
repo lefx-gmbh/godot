@@ -56,6 +56,7 @@
 #include "scene/resources/3d/sphere_shape_3d.h"
 #include "scene/resources/3d/world_boundary_shape_3d.h"
 #include "scene/resources/animation.h"
+#include "scene/resources/audio/audio_stream_wav.h"
 #include "scene/resources/bone_map.h"
 #include "scene/resources/packed_scene.h"
 #include "scene/resources/physics_material.h"
@@ -490,7 +491,7 @@ struct ScalableNodeCollection {
 	HashSet<Node3D *> node_3ds;
 	HashSet<Ref<ImporterMesh>> importer_meshes;
 	HashSet<Ref<Skin>> skins;
-	HashSet<Ref<Animation>> animations;
+	HashMap<Ref<Animation>, LocalVector<const Node *>> animations; // Root node of each player that holds it.
 };
 
 void _rescale_importer_mesh(Vector3 p_scale, Ref<ImporterMesh> p_mesh, bool is_shadow = false) {
@@ -584,13 +585,55 @@ void _rescale_skin(Vector3 p_scale, Ref<Skin> p_skin) {
 	}
 }
 
-void _rescale_animation(Vector3 p_scale, Ref<Animation> p_animation) {
+void _rescale_animation(Vector3 p_scale, Ref<Animation> p_animation, const LocalVector<const Node *> &p_roots) {
 	for (int track_idx = 0; track_idx < p_animation->get_track_count(); track_idx++) {
 		if (p_animation->track_get_type(track_idx) == Animation::TYPE_POSITION_3D) {
 			for (int key_idx = 0; key_idx < p_animation->track_get_key_count(track_idx); key_idx++) {
 				Vector3 value = p_animation->track_get_key_value(track_idx, key_idx);
 				value = p_scale * value;
 				p_animation->track_set_key_value(track_idx, key_idx, value);
+			}
+		} else if (p_animation->track_get_type(track_idx) == Animation::TYPE_BEZIER) {
+			// One position component (`position:x|y|z`) of a Node3D: scale values and handle heights.
+			const NodePath path = p_animation->track_get_path(track_idx);
+			if (path.get_subname_count() != 2 || String(path.get_subname(0)) != "position") {
+				continue;
+			}
+			const String axis = path.get_subname(1);
+			const int axis_index = axis == "x" ? 0 : (axis == "y" ? 1 : (axis == "z" ? 2 : -1));
+			if (axis_index < 0) {
+				continue;
+			}
+			// All players that hold the animation share it. Scale only when the track moves a Node3D under
+			// at least one player root and no other node type under any root.
+			const NodePath node_path(path.get_concatenated_names());
+			int node_3d_count = 0;
+			int other_count = 0;
+			for (const Node *root : p_roots) {
+				const Node *node = root ? root->get_node_or_null(node_path) : nullptr;
+				if (Object::cast_to<Node3D>(node)) {
+					node_3d_count++;
+				} else if (node) {
+					other_count++;
+				}
+			}
+			if (node_3d_count > 0 && other_count > 0) {
+				WARN_PRINT(vformat("Root scale: Bezier track \"%s\" of animation \"%s\" moves a Node3D and a node of another type. The track keeps its values.", String(path), p_animation->get_name()));
+			}
+			if (node_3d_count == 0 || other_count > 0) {
+				continue;
+			}
+			const real_t factor = p_scale[axis_index];
+			for (int key_idx = 0; key_idx < p_animation->track_get_key_count(track_idx); key_idx++) {
+				p_animation->bezier_track_set_key_value(track_idx, key_idx, p_animation->bezier_track_get_key_value(track_idx, key_idx) * factor);
+				const Vector2 in_handle = p_animation->bezier_track_get_key_in_handle(track_idx, key_idx);
+				const Vector2 out_handle = p_animation->bezier_track_get_key_out_handle(track_idx, key_idx);
+				// Free mode while setting, so one handle does not rewrite the other.
+				const Animation::HandleMode mode = p_animation->bezier_track_get_key_handle_mode(track_idx, key_idx);
+				p_animation->bezier_track_set_key_handle_mode(track_idx, key_idx, Animation::HANDLE_MODE_FREE);
+				p_animation->bezier_track_set_key_in_handle(track_idx, key_idx, Vector2(in_handle.x, in_handle.y * factor));
+				p_animation->bezier_track_set_key_out_handle(track_idx, key_idx, Vector2(out_handle.x, out_handle.y * factor));
+				p_animation->bezier_track_set_key_handle_mode(track_idx, key_idx, mode);
 			}
 		}
 	}
@@ -615,8 +658,8 @@ void _apply_scale_to_scalable_node_collection(ScalableNodeCollection &p_collecti
 	for (Ref<Skin> skin : p_collection.skins) {
 		_rescale_skin(p_scale, skin);
 	}
-	for (Ref<Animation> animation : p_collection.animations) {
-		_rescale_animation(p_scale, animation);
+	for (const KeyValue<Ref<Animation>, LocalVector<const Node *>> &E : p_collection.animations) {
+		_rescale_animation(p_scale, E.key, E.value);
 	}
 }
 
@@ -646,7 +689,7 @@ void _populate_scalable_nodes_collection(Node *p_node, ScalableNodeCollection &p
 
 		for (const StringName &E : animation_list) {
 			Ref<Animation> animation = animation_player->get_animation(E);
-			p_collection.animations.insert(animation);
+			p_collection.animations[animation].push_back(animation_player->get_node_or_null(animation_player->get_root_node()));
 		}
 	}
 
@@ -1358,6 +1401,7 @@ Node *ResourceImporterScene::_post_fix_animations(Node *p_node, Node *p_root, co
 						animation_slices.push_back(save_to_file);
 						animation_slices.push_back(save_to_path);
 						animation_slices.push_back(save_to_file_keep_custom);
+						animation_slices.push_back(_slice_reaches_source_end(end_frame, p_animation_fps, anim->get_length()));
 					}
 
 					if (animation_slices.size() > 0) {
@@ -2000,10 +2044,193 @@ Ref<Animation> ResourceImporterScene::_save_animation_to_file(Ref<Animation> ani
 	return anim;
 }
 
+// Bezier segment as control points (time, value): P0, P0 + out handle, P3 + in handle, P3.
+struct BezierSliceSegment {
+	double p[4][2];
+};
+
+// Parameter u where the segment reaches time p_time (time is monotonic within a segment).
+static double _bezier_slice_param(const BezierSliceSegment &p_seg, double p_time) {
+	double low = 0.0;
+	double high = 1.0;
+	for (int i = 0; i < 60; i++) {
+		const double u = (low + high) * 0.5;
+		const double v = 1.0 - u;
+		const double x = v * v * v * p_seg.p[0][0] + 3.0 * v * v * u * p_seg.p[1][0] + 3.0 * v * u * u * p_seg.p[2][0] + u * u * u * p_seg.p[3][0];
+		if (x < p_time) {
+			low = u;
+		} else {
+			high = u;
+		}
+	}
+	return (low + high) * 0.5;
+}
+
+// Exact de Casteljau split at parameter p_u.
+static void _bezier_slice_split(const BezierSliceSegment &p_seg, double p_u, BezierSliceSegment &r_left, BezierSliceSegment &r_right) {
+	for (int i = 0; i < 2; i++) {
+		const double p01 = Math::lerp(p_seg.p[0][i], p_seg.p[1][i], p_u);
+		const double p12 = Math::lerp(p_seg.p[1][i], p_seg.p[2][i], p_u);
+		const double p23 = Math::lerp(p_seg.p[2][i], p_seg.p[3][i], p_u);
+		const double p012 = Math::lerp(p01, p12, p_u);
+		const double p123 = Math::lerp(p12, p23, p_u);
+		const double mid = Math::lerp(p012, p123, p_u);
+		r_left.p[0][i] = p_seg.p[0][i];
+		r_left.p[1][i] = p01;
+		r_left.p[2][i] = p012;
+		r_left.p[3][i] = mid;
+		r_right.p[0][i] = mid;
+		r_right.p[1][i] = p123;
+		r_right.p[2][i] = p23;
+		r_right.p[3][i] = p_seg.p[3][i];
+	}
+}
+
+// Writes the part [p_from, p_to] of a Bezier track into p_dst_track, shifted to start at 0. Segments
+// cut by the slice are split exactly, so the slice plays the same curve. Before the first and after the
+// last key the track holds the key value.
+static void _slice_bezier_track(const Ref<Animation> &p_src, int p_track, const Ref<Animation> &p_dst, int p_dst_track, double p_from, double p_to) {
+	const int key_count = p_src->track_get_key_count(p_track);
+	if (key_count == 0) {
+		return;
+	}
+	// The source plays a constant when fewer than two keys lie within its length. The slice holds that constant.
+	if (p_src->track_find_key(p_track, p_src->get_length()) < 1) {
+		p_dst->bezier_track_insert_key(p_dst_track, 0, p_src->bezier_track_interpolate(p_track, p_from), Vector2(), Vector2());
+		return;
+	}
+	const auto constant = [](double p_t0, double p_t1, double p_value) {
+		BezierSliceSegment seg;
+		seg.p[0][0] = seg.p[1][0] = p_t0;
+		seg.p[2][0] = seg.p[3][0] = p_t1;
+		seg.p[0][1] = seg.p[1][1] = seg.p[2][1] = seg.p[3][1] = p_value;
+		return seg;
+	};
+	LocalVector<BezierSliceSegment> segments;
+	const double first_time = p_src->track_get_key_time(p_track, 0);
+	const double last_time = p_src->track_get_key_time(p_track, key_count - 1);
+	if (p_from < first_time) {
+		segments.push_back(constant(p_from, MIN(first_time, p_to), p_src->bezier_track_get_key_value(p_track, 0)));
+	}
+	for (int k = 0; k + 1 < key_count; k++) {
+		const double t0 = p_src->track_get_key_time(p_track, k);
+		const double t1 = p_src->track_get_key_time(p_track, k + 1);
+		if (t1 <= p_from || t0 >= p_to) {
+			continue;
+		}
+		const real_t v0 = p_src->bezier_track_get_key_value(p_track, k);
+		const real_t v1 = p_src->bezier_track_get_key_value(p_track, k + 1);
+		const Vector2 out_handle = p_src->bezier_track_get_key_out_handle(p_track, k);
+		const Vector2 in_handle = p_src->bezier_track_get_key_in_handle(p_track, k + 1);
+		BezierSliceSegment seg = { { { t0, v0 }, { t0 + out_handle.x, v0 + out_handle.y }, { t1 + in_handle.x, v1 + in_handle.y }, { t1, v1 } } };
+		BezierSliceSegment left, right;
+		if (t0 < p_from) {
+			_bezier_slice_split(seg, _bezier_slice_param(seg, p_from), left, right);
+			right.p[0][0] = p_from;
+			seg = right;
+		}
+		if (t1 > p_to) {
+			_bezier_slice_split(seg, _bezier_slice_param(seg, p_to), left, right);
+			left.p[3][0] = p_to;
+			seg = left;
+		}
+		segments.push_back(seg);
+	}
+	if (p_to > last_time) {
+		segments.push_back(constant(MAX(last_time, p_from), p_to, p_src->bezier_track_get_key_value(p_track, key_count - 1)));
+	}
+
+	// A cut just before or after a source key leaves a first or last segment shorter than the key
+	// time tolerance of the slice (Animation::_insert merges such keys). Drop it: every other segment
+	// stays exact, and the slice holds the neighboring key value inside that short window.
+	// Source keys are farther apart than the tolerance, so only end segments can be that short.
+	const auto too_short = [p_from](const BezierSliceSegment &p_seg) {
+		const double t0 = p_seg.p[0][0] - p_from;
+		const double t1 = p_seg.p[3][0] - p_from;
+		return t1 - t0 <= 1e-5 * MAX(1.0, Math::abs(t1));
+	};
+	uint32_t first = 0;
+	uint32_t end = segments.size();
+	while (end - first > 1 && too_short(segments[first])) {
+		first++;
+	}
+	while (end - first > 1 && too_short(segments[end - 1])) {
+		end--;
+	}
+
+	// One key per segment start, plus the end of the last segment.
+	Vector2 in_handle;
+	for (uint32_t i = first; i < end; i++) {
+		const BezierSliceSegment &seg = segments[i];
+		p_dst->bezier_track_insert_key(p_dst_track, seg.p[0][0] - p_from, real_t(seg.p[0][1]), in_handle, Vector2(real_t(seg.p[1][0] - seg.p[0][0]), real_t(seg.p[1][1] - seg.p[0][1])));
+		in_handle = Vector2(real_t(seg.p[2][0] - seg.p[3][0]), real_t(seg.p[2][1] - seg.p[3][1]));
+	}
+	const BezierSliceSegment &last = segments[end - 1];
+	p_dst->bezier_track_insert_key(p_dst_track, last.p[3][0] - p_from, real_t(last.p[3][1]), in_handle, Vector2());
+}
+
+// Decided in whole frames: a slice that ends one frame early never counts as the end, at any length.
+bool ResourceImporterScene::_slice_reaches_source_end(int p_end_frame, float p_fps, double p_length) {
+	return p_end_frame >= (int64_t)Math::round(p_length * (double)p_fps);
+}
+
+// Writes the keys of a method, audio or animation track in [p_from, p_to) into a new track of p_dst,
+// shifted to start at 0. These keys are events. A key at a cut fires only in the next slice, so a
+// looping slice does not fire it twice. A slice at the source end also takes the keys up to the source
+// length and puts them at the slice length.
+static void _slice_event_track(const Ref<Animation> &p_src, int p_track, const Ref<Animation> &p_dst, float p_from, float p_to, bool p_reaches_end) {
+	const Animation::TrackType type = p_src->track_get_type(p_track);
+	const int dst = p_dst->add_track(type);
+	p_dst->track_set_path(dst, p_src->track_get_path(p_track));
+	p_dst->track_set_imported(dst, true);
+	p_dst->track_set_enabled(dst, p_src->track_is_enabled(p_track));
+	const int key_count = p_src->track_get_key_count(p_track);
+	// Skip the keys before the slice. A clip key holds no start offset, so a clip that started earlier
+	// cannot resume at 0. Only a sound can carry over (below).
+	int k = 0;
+	while (k < key_count && (float)p_src->track_get_key_time(p_track, k) < p_from) {
+		k++;
+	}
+	if (type == Animation::TYPE_AUDIO) {
+		p_dst->audio_track_set_use_blend(dst, p_src->audio_track_is_use_blend(p_track));
+		const Ref<AudioStream> stream = k > 0 ? p_src->audio_track_get_key_stream(p_track, k - 1) : Ref<Resource>();
+		if (stream.is_valid()) {
+			// The last earlier sound can still play at the slice start. If so, start it at 0 with the offset
+			// that a seek to p_from gives it in AnimationMixer.
+			const double elapsed = p_from - p_src->track_get_key_time(p_track, k - 1);
+			const double start = p_src->audio_track_get_key_start_offset(p_track, k - 1);
+			const double end = p_src->audio_track_get_key_end_offset(p_track, k - 1);
+			const double length = stream->get_length();
+			const Ref<AudioStreamWAV> wav = stream;
+			bool plays;
+			if (length > 0 && Animation::is_greater_approx(end, 0) && Animation::is_greater_approx(length - start - end, 0)) {
+				plays = length - start - end > elapsed; // AnimationMixer stops the sound after this time.
+			} else {
+				// A looping stream does not end by itself. A stream of length 0 has an unknown length.
+				plays = stream->has_loop() || (wav.is_valid() && wav->get_loop_mode() != AudioStreamWAV::LOOP_DISABLED) || length == 0 || length - start > elapsed;
+			}
+			if (plays) {
+				p_dst->audio_track_insert_key(dst, 0, stream, start + elapsed, end);
+			}
+		}
+	}
+	for (; k < key_count; k++) {
+		const float kt = p_src->track_get_key_time(p_track, k);
+		double time = kt - p_from;
+		if (kt >= p_to) {
+			if (!p_reaches_end || p_src->track_get_key_time(p_track, k) > p_src->get_length()) {
+				break;
+			}
+			time = p_to - p_from;
+		}
+		p_dst->track_insert_key(dst, time, p_src->track_get_key_value(p_track, k), p_src->track_get_key_transition(p_track, k));
+	}
+}
+
 void ResourceImporterScene::_create_slices(AnimationPlayer *ap, Ref<Animation> anim, const Array &p_slices, bool p_bake_all, LocalVector<Pair<Ref<Animation>, String>> &r_animation_saves) {
 	Ref<AnimationLibrary> al = ap->get_animation_library(ap->find_animation_library(anim));
 
-	for (int i = 0; i < p_slices.size(); i += 7) {
+	for (int i = 0; i < p_slices.size(); i += 8) {
 		String name = p_slices[i];
 		float from = p_slices[i + 1];
 		float to = p_slices[i + 2];
@@ -2011,6 +2238,7 @@ void ResourceImporterScene::_create_slices(AnimationPlayer *ap, Ref<Animation> a
 		bool save_to_file = p_slices[i + 4];
 		String save_to_path = p_slices[i + 5];
 		bool keep_current = p_slices[i + 6];
+		bool reaches_end = p_slices[i + 7];
 		if (from >= to) {
 			continue;
 		}
@@ -2018,6 +2246,19 @@ void ResourceImporterScene::_create_slices(AnimationPlayer *ap, Ref<Animation> a
 		Ref<Animation> new_anim = memnew(Animation);
 
 		for (int j = 0; j < anim->get_track_count(); j++) {
+			if (anim->track_get_type(j) == Animation::TYPE_BEZIER) {
+				// Bezier tracks keep their curve: split exactly at the slice ends.
+				const int bezier_track = new_anim->add_track(Animation::TYPE_BEZIER);
+				new_anim->track_set_path(bezier_track, anim->track_get_path(j));
+				new_anim->track_set_imported(bezier_track, true);
+				new_anim->track_set_enabled(bezier_track, anim->track_is_enabled(j));
+				_slice_bezier_track(anim, j, new_anim, bezier_track, from, to);
+				continue;
+			}
+			if (anim->track_get_type(j) == Animation::TYPE_METHOD || anim->track_get_type(j) == Animation::TYPE_AUDIO || anim->track_get_type(j) == Animation::TYPE_ANIMATION) {
+				_slice_event_track(anim, j, new_anim, from, to, reaches_end);
+				continue;
+			}
 			int kc = anim->track_get_key_count(j);
 			int dtrack = -1;
 			for (int k = 0; k < kc; k++) {
