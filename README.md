@@ -62,6 +62,8 @@ Each fix has a page with the problem, the cause, the Godot issues we measured, a
 | [Compatibility: reflection probes render without exposure and stale shadows](fix-compat-probe-capture.md) | none found | `fix/compat-probe-capture` |
 | [Compatibility: sky ambient light comes from the right direction](fix-compat-sky-ambient-direction.md) | none found | `fix/compat-sky-ambient-direction` |
 | [Compatibility: rough reflections are smooth and bright](fix-compat-rough-reflection.md) | none found | `fix/compat-rough-reflection` |
+| [A loaded Node3D shows its rotation in its own rotation order](fix-node3d-rotation-order-load.md) | none found | `fix/node3d-rotation-order-load` |
+| [Animation slices keep Bezier, method, audio and animation tracks](fix-import-slices-keep-tracks.md) | none found | `fix/import-slices-keep-tracks` |
 
 We list a Godot issue only when we rebuilt it and it fails on an unchanged build of the same commit. Other reports can describe the same symptoms. We make no claim about them.
 
