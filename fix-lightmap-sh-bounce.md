@@ -1,6 +1,6 @@
 # Directional lightmaps get the full bounce light
 
-Branch: [`fix/lightmap-sh-bounce`](https://github.com/lefx-gmbh/godot/tree/fix/lightmap-sh-bounce), on top of Godot `master`. It is in `fixes/master`. It is not in `fixes/4.7` yet.
+Branch: [`fix/lightmap-sh-bounce`](https://github.com/lefx-gmbh/godot/tree/fix/lightmap-sh-bounce), on top of Godot `master`. It is in `fixes/master` and `fixes/4.8`. It is not in `fixes/4.7` yet.
 
 ## Problem
 

@@ -26,10 +26,10 @@ Discussion about this fork belongs here, not on the Godot issue tracker.
 | Branch | Content | Status |
 | --- | --- | --- |
 | `fixes/master` | Godot `master` with all fixes | Available |
-| `fixes/4.7` | Godot `4.7.2-stable` with all fixes | Available |
-| `fixes/4.8` | Godot `4.8.x-stable` with all fixes | Planned, after the release of Godot 4.8 |
+| `fixes/4.8` | Godot `4.8-stable` with all fixes | Available |
+| `fixes/4.7` | Godot `4.7.2-stable` with most fixes. The pages say which. | Available |
 | `fix/<topic>` | One fix, on top of Godot `master` or of the fix branch it needs. Its page says which. | Available |
-| `master`, `4.7` | Unchanged copies of Godot `master` and `4.7` | Available |
+| `master`, `4.8`, `4.7` | Unchanged copies of Godot `master`, `4.8` and `4.7` | Available |
 
 Branches without a prefix hold Godot as it is. Our releases have tags such as `4.7.2-stable-fixes.1`. We do not change the Godot tags, such as `4.7.2-stable`.
 
@@ -70,7 +70,9 @@ Each fix has a page with the problem, the cause, the Godot issues we measured, a
 
 We list a Godot issue only when we rebuilt it and it fails on an unchanged build of the same commit. Other reports can describe the same symptoms. We make no claim about them.
 
-We measured the issues on Godot `master`. We measured them again on `4.7.2-stable` for the fixes in `fixes/4.7`. Each of those issues fails on the unchanged 4.7.2 build and passes on `fixes/4.7`. The two lightmap fixes, the Node3D rotation order fix and the animation slice fix are not in `fixes/4.7` yet. The frozen output fix is not needed there, because 4.7.2 does not have its cause.
+We measured the issues on Godot `master`. We measured them again on `4.7.2-stable` for the fixes in `fixes/4.7`. Each of those issues fails on the unchanged 4.7.2 build and passes on `fixes/4.7`. The two lightmap fixes are not in `fixes/4.7` yet. The frozen output fix is not needed there, because 4.7.2 does not have its cause.
+
+On `fixes/4.8` the automated tests of all fixes pass. We did not measure the issues again on `4.8-stable`.
 
 ## Build
 
@@ -80,7 +82,7 @@ Use the official [compiling instructions](https://docs.godotengine.org/en/latest
     cd godot
     git checkout fixes/master
 
-For the current stable release, check out `fixes/4.7` instead.
+For the current stable release, check out `fixes/4.8` instead. For Godot 4.7, check out `fixes/4.7`.
 
 ## Report a problem
 

@@ -1,6 +1,6 @@
 # Baked lightmaps keep light out of closed corners
 
-Branch: [`fix/lightmap-leaks-seams`](https://github.com/lefx-gmbh/godot/tree/fix/lightmap-leaks-seams), on top of Godot `master`. It is in `fixes/master`. It is not in `fixes/4.7` yet.
+Branch: [`fix/lightmap-leaks-seams`](https://github.com/lefx-gmbh/godot/tree/fix/lightmap-leaks-seams), on top of Godot `master`. It is in `fixes/master` and `fixes/4.8`. It is not in `fixes/4.7` yet.
 
 ## Problem
 

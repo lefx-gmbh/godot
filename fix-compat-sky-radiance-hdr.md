@@ -1,6 +1,6 @@
 # Compatibility: sky light keeps its HDR values
 
-Branch: [`fix/compat-sky-radiance-hdr`](https://github.com/lefx-gmbh/godot/tree/fix/compat-sky-radiance-hdr), on top of Godot `master`. It is in `fixes/master` and `fixes/4.7`.
+Branch: [`fix/compat-sky-radiance-hdr`](https://github.com/lefx-gmbh/godot/tree/fix/compat-sky-radiance-hdr), on top of Godot `master`. It is in `fixes/master`, `fixes/4.8` and `fixes/4.7`.
 
 ## Problem
 
