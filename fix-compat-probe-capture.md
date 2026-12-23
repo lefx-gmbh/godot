@@ -1,6 +1,6 @@
 # Compatibility: reflection probes render without exposure and stale shadows
 
-Branch: [`fix/compat-probe-capture`](https://github.com/lefx-gmbh/godot/tree/fix/compat-probe-capture), on top of Godot `master`. It is in `fixes/master` and `fixes/4.7`.
+Branch: [`fix/compat-probe-capture`](https://github.com/lefx-gmbh/godot/tree/fix/compat-probe-capture), on top of Godot `master`. It is in `fixes/master`, `fixes/4.8` and `fixes/4.7`.
 
 ## Problem
 

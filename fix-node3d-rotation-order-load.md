@@ -1,6 +1,6 @@
 # A loaded Node3D shows its rotation in its own rotation order
 
-Branch: [`fix/node3d-rotation-order-load`](https://github.com/lefx-gmbh/godot/tree/fix/node3d-rotation-order-load), on top of Godot `master`. It is in `fixes/master` and `fixes/4.7`.
+Branch: [`fix/node3d-rotation-order-load`](https://github.com/lefx-gmbh/godot/tree/fix/node3d-rotation-order-load), on top of Godot `master`. It is in `fixes/master`, `fixes/4.8` and `fixes/4.7`.
 
 ## Problem
 

@@ -1,6 +1,6 @@
 # Compatibility: multiply-blended materials are not scaled by exposure
 
-Branch: [`fix/compat-multiply-exposure`](https://github.com/lefx-gmbh/godot/tree/fix/compat-multiply-exposure), on top of Godot `master`. It is in `fixes/master` and `fixes/4.7`.
+Branch: [`fix/compat-multiply-exposure`](https://github.com/lefx-gmbh/godot/tree/fix/compat-multiply-exposure), on top of Godot `master`. It is in `fixes/master`, `fixes/4.8` and `fixes/4.7`.
 
 ## Problem
 
