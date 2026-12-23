@@ -678,13 +678,13 @@ TEST_CASE("[ResourceImporterScene] Slices keep Bezier tracks") {
 		const struct {
 			const char *name;
 			Vector<Vector2> keys;
-		} rows[] = {
+		} key_rows[] = {
 			{ "one key inside", { Vector2(0, 3), Vector2(2, 2) } },
 			{ "no key inside", { Vector2(1.5, 1.5), Vector2(2, 2) } },
 			{ "two keys inside", { Vector2(0, 0), Vector2(1, 1) } },
 			{ "two keys inside, one past", { Vector2(0, 0), Vector2(0.5, 0.5), Vector2(2, 0) } },
 		};
-		for (const auto &row : rows) {
+		for (const auto &row : key_rows) {
 			Ref<Animation> source;
 			source.instantiate();
 			source->set_length(1.0);
