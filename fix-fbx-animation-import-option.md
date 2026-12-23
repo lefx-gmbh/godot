@@ -1,6 +1,6 @@
 # FBX import respects `animation/import=false`
 
-Branch: [`fix/fbx-animation-import-option`](https://github.com/lefx-gmbh/godot/tree/fix/fbx-animation-import-option), on top of Godot `master`. It is in `fixes/master` and `fixes/4.7`.
+Branch: [`fix/fbx-animation-import-option`](https://github.com/lefx-gmbh/godot/tree/fix/fbx-animation-import-option), on top of Godot `master`. It is in `fixes/master`, `fixes/4.8` and `fixes/4.7`.
 
 ## Problem
 

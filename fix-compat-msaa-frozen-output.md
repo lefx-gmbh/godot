@@ -1,6 +1,6 @@
 # Compatibility: the image does not freeze when post effects turn off with MSAA
 
-Branch: [`fix/compat-msaa-frozen-output`](https://github.com/lefx-gmbh/godot/tree/fix/compat-msaa-frozen-output), on top of Godot `master`. It is in `fixes/master`. It is not in `fixes/4.7`, because Godot 4.7.2 does not have the change that causes the problem.
+Branch: [`fix/compat-msaa-frozen-output`](https://github.com/lefx-gmbh/godot/tree/fix/compat-msaa-frozen-output), on top of Godot `master`. It is in `fixes/master` and `fixes/4.8`. It is not in `fixes/4.7`, because Godot 4.7.2 does not have the change that causes the problem.
 
 ## Problem
 

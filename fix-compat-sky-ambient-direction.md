@@ -1,6 +1,6 @@
 # Compatibility: sky ambient light comes from the right direction
 
-Branch: [`fix/compat-sky-ambient-direction`](https://github.com/lefx-gmbh/godot/tree/fix/compat-sky-ambient-direction), on top of Godot `master`. It needs the fix [Compatibility: sky light keeps its HDR values](fix-compat-sky-radiance-hdr.md), and the branch contains that fix too. It is in `fixes/master` and `fixes/4.7`.
+Branch: [`fix/compat-sky-ambient-direction`](https://github.com/lefx-gmbh/godot/tree/fix/compat-sky-ambient-direction), on top of Godot `master`. It needs the fix [Compatibility: sky light keeps its HDR values](fix-compat-sky-radiance-hdr.md), and the branch contains that fix too. It is in `fixes/master`, `fixes/4.8` and `fixes/4.7`.
 
 ## Problem
 

@@ -1,6 +1,6 @@
 # Compatibility: rough reflections are smooth and bright
 
-Branch: [`fix/compat-rough-reflection`](https://github.com/lefx-gmbh/godot/tree/fix/compat-rough-reflection), on top of Godot `master`. It needs the fix [Compatibility: sky ambient light comes from the right direction](fix-compat-sky-ambient-direction.md), and the branch contains that fix and the fix it needs. It is in `fixes/master` and `fixes/4.7`.
+Branch: [`fix/compat-rough-reflection`](https://github.com/lefx-gmbh/godot/tree/fix/compat-rough-reflection), on top of Godot `master`. It needs the fix [Compatibility: sky ambient light comes from the right direction](fix-compat-sky-ambient-direction.md), and the branch contains that fix and the fix it needs. It is in `fixes/master`, `fixes/4.8` and `fixes/4.7`.
 
 ## Problem
 
