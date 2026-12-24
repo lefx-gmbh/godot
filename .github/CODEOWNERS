@@ -99,6 +99,7 @@
 /modules/basis_universal/                     @godotengine/asset-pipeline
 /modules/bcdec/                               @godotengine/asset-pipeline
 /modules/betsy/                               @godotengine/asset-pipeline
+/modules/betsy/tests/                         @godotengine/asset-pipeline @godotengine/tests
 /modules/bmp/                                 @godotengine/asset-pipeline
 /modules/cvtt/                                @godotengine/asset-pipeline
 /modules/dds/                                 @godotengine/asset-pipeline

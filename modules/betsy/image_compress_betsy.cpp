@@ -38,7 +38,7 @@
 #include "rgb_to_rgba.glsl.gen.h"
 
 #include "core/config/project_settings.h"
-#include "core/object/callable_mp.h"
+#include "core/object/script_language.h"
 #include "core/os/os.h"
 #include "servers/display/display_server.h"
 #include "servers/rendering/rendering_context_driver.h"
@@ -92,7 +92,16 @@ static const Image::Format BETSY_TO_IMAGE_FORMAT[BETSY_FORMAT_MAX] = {
 	Image::FORMAT_BPTC_RGBFU,
 };
 
+// The script languages finish before the Betsy thread does.
+// This scope detaches the thread before the caller of a command continues.
+struct ScriptThreadScope {
+	ScriptThreadScope() { ScriptServer::thread_enter(); }
+	~ScriptThreadScope() { ScriptServer::thread_exit(); }
+};
+
 void BetsyCompressor::_init() {
+	ScriptThreadScope script_scope;
+
 	if (!DisplayServer::can_create_rendering_device()) {
 		return;
 	}
@@ -274,23 +283,20 @@ void BetsyCompressor::_init() {
 }
 
 void BetsyCompressor::init() {
-	WorkerThreadPool::TaskID tid = WorkerThreadPool::get_singleton()->add_task(callable_mp(this, &BetsyCompressor::_thread_loop), true, "Betsy pump task", true);
-	command_queue.set_pump_task_id(tid);
-	command_queue.push(this, &BetsyCompressor::_assign_mt_ids, tid);
+	command_queue.enable_waiting_for_commands();
+	thread.start(&BetsyCompressor::_thread_loop, this);
 	command_queue.push_and_sync(this, &BetsyCompressor::_init);
-	DEV_ASSERT(task_id == tid);
 }
 
-void BetsyCompressor::_assign_mt_ids(WorkerThreadPool::TaskID p_pump_task_id) {
-	task_id = p_pump_task_id;
-}
+// This needs its own thread. A WorkerThreadPool task that yields can get another task on top of its stack,
+// and that task deadlocks if it waits for this command queue.
+void BetsyCompressor::_thread_loop(void *p_userdata) {
+	Thread::set_name("Betsy Thread");
 
-// Yield thread to WTP so other tasks can be done on it.
-// Automatically regains control as soon a task is pushed to the command queue.
-void BetsyCompressor::_thread_loop() {
-	while (!exit) {
-		WorkerThreadPool::get_singleton()->yield();
-		command_queue.flush_all();
+	BetsyCompressor *self = static_cast<BetsyCompressor *>(p_userdata);
+	while (!self->exit) {
+		self->command_queue.wait_for_commands();
+		self->command_queue.flush_all();
 	}
 }
 
@@ -323,10 +329,7 @@ void BetsyCompressor::_thread_exit() {
 
 void BetsyCompressor::finish() {
 	command_queue.push(this, &BetsyCompressor::_thread_exit);
-	if (task_id != WorkerThreadPool::INVALID_TASK_ID) {
-		WorkerThreadPool::get_singleton()->wait_for_task_completion(task_id);
-		task_id = WorkerThreadPool::INVALID_TASK_ID;
-	}
+	thread.wait_to_finish();
 }
 
 // Helper functions.
@@ -430,6 +433,8 @@ static Error get_src_texture_format(Image *r_img, RD::DataFormat &r_format, bool
 }
 
 Error BetsyCompressor::_compress(BetsyFormat p_format, Image *r_img) {
+	ScriptThreadScope script_scope;
+
 	uint64_t start_time = OS::get_singleton()->get_ticks_msec();
 
 	// Return an error so that the compression can fall back to cpu compression
