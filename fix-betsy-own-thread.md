@@ -35,11 +35,12 @@ The queue needs a function that lets a thread sleep until a command arrives. God
 | Build | Without the fix | With the fix |
 | --- | ---: | ---: |
 | `fixes/4.7` | 4 of 40 | 0 of 80 |
+| `fixes/master` | not measured | 0 of 40 |
 | Our own 4.7 build | 8 of 40 | 0 of 120 |
 | Our own 4.8 build | 5 of 40 | 0 of 120 |
 | Our own build of Godot `master` at 1d0a6fe97e8 | 5 of 60 | 0 of 120 |
 
-Our own builds carry other changes too. They are not the public branches. We did not measure the hang rate on `fixes/master` or `fixes/4.8`. On our own builds, the 39 imported texture files are byte-identical with and without the fix.
+Our own builds carry other changes too. They are not the public branches. We did not measure the hang rate on `fixes/4.8`. On our own builds, the 39 imported texture files are byte-identical with and without the fix.
 
 ## Limits
 

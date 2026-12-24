@@ -13,7 +13,7 @@ You change a base scene. A scene that inherits from it, or instances it, loses t
 
 ## Measured
 
-We rebuilt these Godot issues on Godot `master` (4.8 in development). Each one fails on an unchanged build of the same commit and passes on this fork:
+We rebuilt these Godot issues on Godot `master`, at a time when 4.8 was in development. Each one fails on an unchanged build of the same commit and passes on this fork:
 
 - [#41492](https://github.com/godotengine/godot/issues/41492)
 - [#43032](https://github.com/godotengine/godot/issues/43032)
