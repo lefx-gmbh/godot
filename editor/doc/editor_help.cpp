@@ -3205,13 +3205,13 @@ void EditorHelp::stop_script_doc_regeneration() {
 	}
 }
 
-// Runs on worker_thread since it writes to DocData.
-void EditorHelp::_finish_regen_script_doc_thread(void *p_udata) {
-	loader_thread.wait_to_finish();
+// Runs on the main thread, because other main thread code reads DocData without a lock.
+void EditorHelp::_finish_regen_script_docs() {
 	if (_exiting.is_set()) {
-		return; // The docs may be incomplete, so don't mark them as loaded.
+		return; // The docs may be incomplete, and this deferred call can run after they are deleted.
 	}
 
+	_wait_for_thread(); // A GDExtension reload may still be writing native docs there.
 	_process_postponed_docs();
 	_script_docs_loaded.set();
 
@@ -3219,7 +3219,7 @@ void EditorHelp::_finish_regen_script_doc_thread(void *p_udata) {
 }
 
 // Runs on loader_thread since _reload_scripts_documentation calls ResourceLoader::load().
-// Avoids deadlocks of worker_thread needing main thread for load task dispatching, but main thread waiting on worker_thread.
+// Loading may need the main thread, so the main thread must not wait for loader_thread before all loads are done.
 void EditorHelp::_regen_script_doc_thread(void *p_udata) {
 	OS::get_singleton()->benchmark_begin_measure("EditorHelp", "Generate Script Documentation");
 
@@ -3233,9 +3233,8 @@ void EditorHelp::_regen_script_doc_thread(void *p_udata) {
 
 	_reload_scripts_documentation(dir);
 
-	// All ResourceLoader::load() calls are done, so we can no longer deadlock with main thread.
-	// Switch to back to worker_thread from loader_thread to resynchronize access to DocData.
-	worker_thread.start(_finish_regen_script_doc_thread, nullptr);
+	// All loads are done. Hand over to the main thread, which uses worker_thread and DocData without a lock.
+	callable_mp_static(&EditorHelp::_finish_regen_script_docs).call_deferred();
 	_regenerating_script_docs.clear();
 }
 
@@ -3405,6 +3404,8 @@ void EditorHelp::update_doc() {
 void EditorHelp::cleanup_doc() {
 	_exiting.set();
 	_wait_for_thread();
+	// Cannot deadlock: stop_script_doc_regeneration() guarantees that all loads are over.
+	_wait_for_thread(loader_thread);
 	memdelete(doc);
 	doc = nullptr;
 }
