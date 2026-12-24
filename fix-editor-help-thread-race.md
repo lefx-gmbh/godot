@@ -23,7 +23,7 @@ The fix needs pull request [#126531](https://github.com/godotengine/godot/pull/1
 
 [#124594](https://github.com/godotengine/godot/issues/124594) shows the abort on the main thread. [#123273](https://github.com/godotengine/godot/issues/123273) shows it on `worker_thread`. Both issues are closed as not planned.
 
-We did not have the projects from these reports, and the abort is too rare to wait for it. We added test delays to the engine, so that the short overlap occurs on every run. With the delays, Godot aborts with the same message, at the two waits that the reports show. This shows that the fault exists and that the fix removes it. It does not show how often it occurs without the delays.
+We did not have the projects from these reports, and the abort is too rare to wait for it. We added test delays to the engine, so that the short overlap occurs on every run. With the delays, Godot aborts at the two waits that the reports show. In our runs on Linux, the message is the one from #124594. This shows that the fault exists and that the fix removes it. It does not show how often it occurs without the delays.
 
 We opened a small project in the editor on Linux, with a software renderer and 4 CPUs per process:
 
