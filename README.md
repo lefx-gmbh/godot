@@ -65,10 +65,12 @@ Each fix has a page with the problem, the cause, the Godot issues we measured, a
 | [A loaded Node3D shows its rotation in its own rotation order](fix-node3d-rotation-order-load.md) | none found | `fix/node3d-rotation-order-load` |
 | [Animation slices keep Bezier, method, audio and animation tracks](fix-import-slices-keep-tracks.md) | none found | `fix/import-slices-keep-tracks` |
 | [Texture import does not hang on computers with few CPU cores](fix-betsy-own-thread.md) | #114121 | `fix/betsy-own-thread` |
+| [The first import does not hang with `cache_gpu_compressor` turned off](fix-betsy-free-device.md) | none found | `fix/betsy-free-device` |
+| [The editor does not abort while it generates script documentation](fix-editor-help-thread-race.md) | #123273, #124594 | `fix/editor-help-thread-race` |
 
-We list a Godot issue only when we rebuilt it and it fails on an unchanged build of the same commit. Other reports can describe the same symptoms. We make no claim about them. #114121 is a special case. We rebuilt the blocked state that a comment there describes, with a test. We did not have the project from the report. For 4.7 we ran the test on `fixes/4.7` with the affected files of `4.7.2-stable`.
+We list a Godot issue only when we rebuilt it and it fails on an unchanged build of the same commit. Other reports can describe the same symptoms. We make no claim about them. #114121 is a special case. We rebuilt the blocked state that a comment there describes, with a test. We did not have the project from the report. For 4.7 we ran the test on `fixes/4.7` with the affected files of `4.7.2-stable`. #123273 and #124594 are special cases too. We forced the same two aborts with test delays in the engine. We did not have the projects from the reports.
 
-We measured the issues on Godot `master`, and again on `4.7.2-stable`. Every issue in the table fails on the unchanged 4.7.2 build and passes on `fixes/4.7`.
+We measured the issues on Godot `master`, and again on `4.7.2-stable`. Every other issue in the table fails on the unchanged 4.7.2 build and passes on `fixes/4.7`.
 
 On `fixes/4.8` the automated tests of all fixes pass. We did not measure the issues again on `4.8-stable`.
 
