@@ -31,7 +31,7 @@
 #pragma once
 
 #include "core/io/image.h"
-#include "core/object/worker_thread_pool.h"
+#include "core/os/thread.h"
 #include "core/templates/command_queue_mt.h"
 
 class RDShaderFile;
@@ -98,7 +98,7 @@ class BetsyCompressor : public Object {
 
 	mutable CommandQueueMT command_queue;
 	bool exit = false;
-	WorkerThreadPool::TaskID task_id = WorkerThreadPool::INVALID_TASK_ID;
+	Thread thread;
 
 	struct BetsyShader {
 		RID compiled;
@@ -115,8 +115,7 @@ class BetsyCompressor : public Object {
 	RID dxt1_encoding_table_buffer;
 
 	void _init();
-	void _assign_mt_ids(WorkerThreadPool::TaskID p_pump_task_id);
-	void _thread_loop();
+	static void _thread_loop(void *p_userdata);
 	void _thread_exit();
 
 	Error _get_shader(BetsyFormat p_format, const String &p_version, BetsyShader &r_shader);
