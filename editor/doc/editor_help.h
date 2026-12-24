@@ -204,7 +204,7 @@ class EditorHelp : public VBoxContainer {
 	static void _process_postponed_docs();
 	static void _load_script_doc_cache_thread(void *p_udata);
 	static void _regen_script_doc_thread(void *p_udata);
-	static void _finish_regen_script_doc_thread(void *p_udata);
+	static void _finish_regen_script_docs();
 	static void _reload_scripts_documentation(EditorFileSystemDirectory *p_dir);
 	static void _delete_script_doc_cache();
 	static void _compute_doc_version_hash();
