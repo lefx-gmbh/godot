@@ -196,7 +196,7 @@ bool Theme::is_valid_type_name(const String &p_name) {
 	int len = p_name.length();
 	const char32_t *str = p_name.ptr();
 	for (int i = 0; i < len; i++) {
-		if (!is_ascii_identifier_char(str[i])) {
+		if (!is_unicode_identifier_continue(str[i])) {
 			return false;
 		}
 	}
@@ -210,7 +210,7 @@ bool Theme::is_valid_item_name(const String &p_name) {
 	int len = p_name.length();
 	const char32_t *str = p_name.ptr();
 	for (int i = 0; i < len; i++) {
-		if (!is_ascii_identifier_char(str[i])) {
+		if (!is_unicode_identifier_continue(str[i])) {
 			return false;
 		}
 	}
@@ -222,7 +222,7 @@ String Theme::validate_type_name(const String &p_name) {
 	int len = type_name.length();
 	char32_t *buffer = type_name.ptrw();
 	for (int i = 0; i < len; i++) {
-		if (!is_ascii_identifier_char(buffer[i])) {
+		if (!is_unicode_identifier_continue(buffer[i])) {
 			buffer[i] = '_';
 		}
 	}
@@ -1408,6 +1408,7 @@ void Theme::set_type_variation(const StringName &p_theme_type, const StringName 
 	ERR_FAIL_COND_MSG(p_theme_type == StringName(), vformat("An empty theme type cannot be marked as a variation of another type (\"%s\").", p_base_type));
 	ERR_FAIL_COND_MSG(ClassDB::class_exists(p_theme_type), vformat("A type associated with a built-in class cannot be marked as a variation of another type (variation: \"%s\", base: \"%s\").", p_theme_type, p_base_type));
 	ERR_FAIL_COND_MSG(p_base_type == StringName(), "An empty theme type cannot be the base type of a variation. Use clear_type_variation() instead if you want to unmark '" + String(p_theme_type) + "' as a variation.");
+	ERR_FAIL_COND_MSG(p_base_type == p_theme_type, "A type cannot be set as a variation of itself.");
 
 	if (variation_map.has(p_theme_type)) {
 		StringName old_base = variation_map[p_theme_type];

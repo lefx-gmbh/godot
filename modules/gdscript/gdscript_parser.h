@@ -51,7 +51,7 @@
 #include "core/string/string_builder.h"
 #endif
 
-class GDScriptParser {
+class GDScriptParser final {
 	struct AnnotationInfo;
 
 public:
@@ -202,8 +202,6 @@ public:
 		bool is_typed_container_type() const;
 
 		GDScriptParser::DataType get_typed_container_type() const;
-
-		bool can_reference(const DataType &p_other) const;
 
 		bool operator==(const DataType &p_other) const {
 			if (type_source == UNDETECTED || p_other.type_source == UNDETECTED) {
@@ -1126,8 +1124,6 @@ public:
 	};
 
 	struct SuiteNode : public Node {
-		DataType suite_type;
-
 		SuiteNode *parent_block = nullptr;
 		LocalVector<Node *> statements;
 		struct Local {
@@ -1210,6 +1206,7 @@ public:
 		FunctionNode *parent_function = nullptr;
 		IfNode *parent_if = nullptr;
 
+		Node *unreachable_code_start = nullptr;
 		bool has_return = false;
 		bool has_continue = false;
 		bool has_unreachable_code = false; // Just so warnings aren't given more than once per block.
@@ -1379,6 +1376,9 @@ private:
 	friend class GDScriptAnalyzer;
 	friend class GDScriptParserRef;
 	friend class GDScriptLinter;
+#ifdef TOOLS_ENABLED
+	friend class LSPParseResult;
+#endif
 
 	bool _is_tool = false;
 	String script_path;
@@ -1427,8 +1427,11 @@ private:
 	bool is_script_ignoring_warnings = false;
 	HashSet<int> warning_ignored_lines[GDScriptWarning::WARNING_MAX];
 	int warning_ignore_start_lines[GDScriptWarning::WARNING_MAX];
-	HashSet<int> unsafe_lines;
 #endif // DEBUG_ENABLED
+
+#ifdef TOOLS_ENABLED
+	HashSet<int> unsafe_lines;
+#endif
 
 	GDScriptTokenizer *tokenizer = nullptr;
 	GDScriptTokenizer::Token previous;
@@ -1705,14 +1708,15 @@ public:
 #ifdef DEBUG_ENABLED
 	static void update_project_settings();
 	const List<GDScriptWarning> &get_warnings() const { return warnings; }
-	const HashSet<int> &get_unsafe_lines() const { return unsafe_lines; }
-	int get_last_line_number() const { return current.end_line; }
 #endif // DEBUG_ENABLED
 
 #ifdef TOOLS_ENABLED
 	static HashMap<String, String> theme_color_names;
 
 	HashMap<int, GDScriptTokenizer::CommentData> comment_data;
+
+	const HashSet<int> &get_unsafe_lines() const { return unsafe_lines; }
+	int get_last_line_number() const { return current.end_line; }
 #endif // TOOLS_ENABLED
 
 	GDScriptParser();
@@ -1746,7 +1750,7 @@ public:
 		void print_for(const ForNode *p_for);
 		void print_function(const FunctionNode *p_function, const String &p_context = "Function");
 		void print_get_node(const GetNodeNode *p_get_node);
-		void print_if(const IfNode *p_if, bool p_is_elif = false);
+		void print_if(const IfNode *p_if);
 		void print_identifier(const IdentifierNode *p_identifier);
 		void print_lambda(const LambdaNode *p_lambda);
 		void print_literal(const LiteralNode *p_literal);

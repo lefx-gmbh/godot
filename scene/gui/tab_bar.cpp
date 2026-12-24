@@ -773,10 +773,8 @@ void TabBar::_notification(int p_what) {
 			Vector2 size = get_size();
 
 			if (tabs.is_empty()) {
-				// Draw the drop indicator where the first tab would be if there are no tabs.
 				if (dragging_valid_tab) {
-					int x = rtl ? size.x : 0;
-					theme_cache.drop_mark_icon->draw(get_canvas_item(), Point2(x - (theme_cache.drop_mark_icon->get_width() / 2), (size.height - theme_cache.drop_mark_icon->get_height()) / 2), theme_cache.drop_mark_color);
+					_draw_tab_drop(get_canvas_item());
 				}
 
 				return;
@@ -881,7 +879,7 @@ void TabBar::_draw_tab_drop(RID p_canvas_item) {
 		} else if (not_leftmost_tab) {
 			x -= Math::floor(0.5f * theme_cache.tab_separation);
 		}
-	} else {
+	} else if (!tabs.is_empty()) {
 		if (rtl ^ (get_local_mouse_position().x < get_tab_rect(0).position.x)) {
 			x = get_tab_rect(0).position.x;
 			if (rtl) {
@@ -895,6 +893,9 @@ void TabBar::_draw_tab_drop(RID p_canvas_item) {
 				x += tab_rect.size.width;
 			}
 		}
+	} else {
+		// Draw the drop indicator where the first tab would be if there are no tabs.
+		x = rtl ? size.x : 0;
 	}
 
 	theme_cache.drop_mark_icon->draw(p_canvas_item, Point2(x - theme_cache.drop_mark_icon->get_width() / 2, (size.height - theme_cache.drop_mark_icon->get_height()) / 2), theme_cache.drop_mark_color);
@@ -2697,10 +2698,10 @@ void TabBar::_bind_methods() {
 
 	base_property_helper.set_prefix("tab_");
 	base_property_helper.set_array_length_getter(&TabBar::get_tab_count);
-	base_property_helper.register_property(PropertyInfo(Variant::STRING, "title"), defaults.text, &TabBar::set_tab_title, &TabBar::get_tab_title);
-	base_property_helper.register_property(PropertyInfo(Variant::STRING, "tooltip"), defaults.tooltip, &TabBar::set_tab_tooltip, &TabBar::get_tab_tooltip);
-	base_property_helper.register_property(PropertyInfo(Variant::OBJECT, "icon", PROPERTY_HINT_RESOURCE_TYPE, Texture2D::get_class_static()), defaults.icon, &TabBar::set_tab_icon, &TabBar::get_tab_icon);
-	base_property_helper.register_property(PropertyInfo(Variant::BOOL, "disabled"), defaults.disabled, &TabBar::set_tab_disabled, &TabBar::is_tab_disabled);
+	base_property_helper.register_property(PropertyInfo(Variant::STRING, PNAME("title")), defaults.text, &TabBar::set_tab_title, &TabBar::get_tab_title);
+	base_property_helper.register_property(PropertyInfo(Variant::STRING, PNAME("tooltip")), defaults.tooltip, &TabBar::set_tab_tooltip, &TabBar::get_tab_tooltip);
+	base_property_helper.register_property(PropertyInfo(Variant::OBJECT, PNAME("icon"), PROPERTY_HINT_RESOURCE_TYPE, Texture2D::get_class_static()), defaults.icon, &TabBar::set_tab_icon, &TabBar::get_tab_icon);
+	base_property_helper.register_property(PropertyInfo(Variant::BOOL, PNAME("disabled")), defaults.disabled, &TabBar::set_tab_disabled, &TabBar::is_tab_disabled);
 	PropertyListHelper::register_base_helper(get_class_static(), &base_property_helper);
 }
 

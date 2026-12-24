@@ -39,14 +39,11 @@
 
 #ifdef DEBUG_ENABLED
 
-MethodDefinition D_METHODP(const char *p_name, const char *const **p_args, uint32_t p_argcount) {
-	MethodDefinition md;
-	md.name = StringName(p_name);
-	md.args.resize(p_argcount);
-	for (uint32_t i = 0; i < p_argcount; i++) {
-		md.args.write[i] = StringName(*p_args[i]);
+MethodDefinition::MethodDefinition(const char *p_name, std::initializer_list<const char *> p_arg_names) : name(p_name) {
+	args.resize(p_arg_names.size());
+	for (size_t i = 0; i < p_arg_names.size(); i++) {
+		args.write[i] = StringName(p_arg_names.begin()[i]);
 	}
-	return md;
 }
 
 #endif // DEBUG_ENABLED
@@ -792,7 +789,7 @@ ObjectGDExtension *ClassDB::get_placeholder_extension(const StringName &p_class)
 }
 #endif
 
-const GDType *ClassDB::get_gdtype(const StringName &p_class) {
+const ObjectGDType *ClassDB::get_gdtype(const StringName &p_class) {
 	Locker::Lock lock(Locker::STATE_READ);
 	ClassInfo *type = classes.getptr(p_class);
 	ERR_FAIL_NULL_V(type, nullptr);
@@ -882,7 +879,7 @@ bool ClassDB::is_gdextension(const StringName &p_class) {
 	return false;
 }
 
-void ClassDB::_add_class(GDType &p_class, const GDType *p_inherits) {
+void ClassDB::_add_class(ObjectGDType &p_class, const ObjectGDType *p_inherits) {
 	Locker::Lock lock(Locker::STATE_WRITE);
 
 	const StringName &name = p_class.get_name();
@@ -1357,19 +1354,7 @@ void ClassDB::add_linked_property(const StringName &p_class, const String &p_pro
 	ClassInfo *type = classes.getptr(p_class);
 	ERR_FAIL_NO_CLASS(type, p_class);
 
-	const GDType::Member *member = type->gdtype->members(true).getptr(p_property);
-	ERR_FAIL_NULL(member);
-	ERR_FAIL_COND(member->type != GDType::Member::Type::PROPERTY);
-
-	const GDType::Member *linked_property = type->gdtype->members(true).getptr(p_linked_property);
-	ERR_FAIL_NULL(linked_property);
-	ERR_FAIL_COND(linked_property->type != GDType::Member::Type::PROPERTY);
-
-	if (!type->linked_properties.has(p_property)) {
-		type->linked_properties.insert(p_property, List<StringName>());
-	}
-	type->linked_properties[p_property].push_back(p_linked_property);
-
+	type->gdtype->link_properties(p_property, p_linked_property);
 #endif
 }
 
@@ -1397,10 +1382,10 @@ void ClassDB::get_linked_properties_info(const StringName &p_class, const String
 #ifdef TOOLS_ENABLED
 	ClassInfo *check = classes.getptr(p_class);
 	while (check) {
-		if (!check->linked_properties.has(p_property)) {
+		if (!check->gdtype->get_self_linked_properties().has(p_property)) {
 			return;
 		}
-		for (const StringName &E : check->linked_properties[p_property]) {
+		for (const StringName &E : check->gdtype->get_self_linked_properties()[p_property]) {
 			r_properties->push_back(E);
 		}
 
@@ -1875,43 +1860,62 @@ HashMap<StringName, HashMap<StringName, Variant>> ClassDB::default_values;
 HashSet<StringName> ClassDB::default_values_cached;
 
 Variant ClassDB::class_get_default_property_value(const StringName &p_class, const StringName &p_property, bool *r_valid) {
-	Locker::Lock lock(Locker::STATE_WRITE);
-
-	if (!default_values_cached.has(p_class)) {
-		if (!default_values.has(p_class)) {
-			default_values[p_class] = HashMap<StringName, Variant>();
+	{
+		Locker::Lock lock(Locker::STATE_READ);
+		if (default_values_cached.has(p_class)) {
+			return _class_get_cached_default_property_value(p_class, p_property, r_valid);
 		}
+	}
+	// Do NOT hold the ClassDB lock while instantiating the class or calling get_property_list()/get():
+	// that is arbitrary code which can block on other threads (e.g. RenderingServer calls that sync
+	// with the main thread's command queue), while those threads may be waiting on this lock.
+	HashMap<StringName, Variant> new_values;
 
-		Object *c = nullptr;
-		bool cleanup_c = false;
+	Object *c = nullptr;
+	bool cleanup_c = false;
 
-		if (Engine::get_singleton()->has_singleton(p_class)) {
-			c = Engine::get_singleton()->get_singleton_object(p_class);
-			cleanup_c = false;
-		} else if (ClassDB::can_instantiate(p_class) && !ClassDB::is_virtual(p_class)) { // Keep this condition in sync with doc_tools.cpp get_documentation_default_value.
-			c = ClassDB::instantiate_no_placeholders(p_class);
-			cleanup_c = true;
-		}
+	if (Engine::get_singleton()->has_singleton(p_class)) {
+		c = Engine::get_singleton()->get_singleton_object(p_class);
+		cleanup_c = false;
+	} else if (ClassDB::can_instantiate(p_class) && !ClassDB::is_virtual(p_class)) { // Keep this condition in sync with doc_tools.cpp get_documentation_default_value.
+		c = ClassDB::instantiate_no_placeholders(p_class);
+		cleanup_c = true;
+	}
 
-		if (c) {
-			List<PropertyInfo> plist;
-			c->get_property_list(&plist);
-			for (const PropertyInfo &E : plist) {
-				if (E.usage & (PROPERTY_USAGE_STORAGE | PROPERTY_USAGE_EDITOR)) {
-					if (!default_values[p_class].has(E.name)) {
-						Variant v = c->get(E.name);
-						default_values[p_class][E.name] = v;
-					}
+	if (c) {
+		List<PropertyInfo> plist;
+		c->get_property_list(&plist);
+		for (const PropertyInfo &E : plist) {
+			if (E.usage & (PROPERTY_USAGE_STORAGE | PROPERTY_USAGE_EDITOR)) {
+				if (!new_values.has(E.name)) {
+					Variant v = c->get(E.name);
+					new_values[E.name] = v;
 				}
 			}
-
-			if (cleanup_c) {
-				memdelete(c);
-			}
 		}
 
+		if (cleanup_c) {
+			memdelete(c);
+		}
+	}
+
+	Locker::Lock lock(Locker::STATE_WRITE);
+	// Another thread may have computed this concurrently; the first one wins.
+	if (!default_values_cached.has(p_class)) {
+		HashMap<StringName, Variant> &dst = default_values[p_class];
+		for (const KeyValue<StringName, Variant> &kv : new_values) {
+			if (!dst.has(kv.key)) {
+				dst[kv.key] = kv.value;
+			}
+		}
 		default_values_cached.insert(p_class);
 	}
+	// Safe to call while holding the write lock since it only read locks and doesn't call arbitrary code.
+	return _class_get_cached_default_property_value(p_class, p_property, r_valid);
+}
+
+Variant ClassDB::_class_get_cached_default_property_value(const StringName &p_class, const StringName &p_property, bool *r_valid) {
+	Locker::Lock lock(Locker::STATE_READ);
 
 	if (!default_values.has(p_class)) {
 		if (r_valid != nullptr) {
@@ -1993,7 +1997,7 @@ void ClassDB::register_extension_class(ObjectGDExtension *p_extension) {
 	c.is_runtime = p_extension->is_runtime;
 #endif
 
-	c.gdtype = memnew(GDType(c.inherits_ptr->gdtype, p_extension->class_name));
+	c.gdtype = memnew(ObjectGDType(c.inherits_ptr->gdtype, p_extension->class_name));
 	c.gdtype->initialize();
 	p_extension->gdtype = c.gdtype;
 
@@ -2005,8 +2009,13 @@ static LocalVector<GDType *> gdtype_leaked_autorelease_pool;
 void ClassDB::unregister_extension_class(const StringName &p_class) {
 	ClassInfo *c = classes.getptr(p_class);
 	ERR_FAIL_NULL_MSG(c, vformat("Class '%s' does not exist.", String(p_class)));
+
+	// Clear the object instances from the GDExtension, so there are no references back
+	// to it.
+	c->gdtype->clear_held_objects();
 	// Leak the GDType until exit so potential consumers don't have dangling pointers.
 	gdtype_leaked_autorelease_pool.push_back(c->gdtype);
+
 	classes.erase(p_class);
 	default_values_cached.erase(p_class);
 	default_values.erase(p_class);
@@ -2048,7 +2057,7 @@ void ClassDB::cleanup_defaults() {
 	default_values_cached.clear();
 }
 
-LocalVector<GDType **> ClassDB::gdtype_autorelease_pool;
+LocalVector<ObjectGDType **> ClassDB::gdtype_autorelease_pool;
 void ClassDB::cleanup() {
 	//OBJTYPE_LOCK; hah not here
 
@@ -2064,7 +2073,7 @@ void ClassDB::cleanup() {
 	compat_classes.clear();
 	native_structs.clear();
 
-	for (GDType **type : gdtype_autorelease_pool) {
+	for (ObjectGDType **type : gdtype_autorelease_pool) {
 		if (!*type) {
 			WARN_PRINT("GDType in autorelease pool was cleaned up before being auto-released. Ignoring.");
 			continue;

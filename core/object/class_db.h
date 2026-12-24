@@ -71,6 +71,7 @@ struct MethodDefinition {
 			name(p_name) {}
 	MethodDefinition(const StringName &p_name) :
 			name(p_name) {}
+	MethodDefinition(const char *p_name, std::initializer_list<const char *> p_arg_names);
 
 	// Need to be declared because ~MethodDefinition is specified.
 	MethodDefinition(const MethodDefinition &) = default;
@@ -82,18 +83,7 @@ struct MethodDefinition {
 	_NO_INLINE_ ~MethodDefinition() = default;
 };
 
-MethodDefinition D_METHODP(const char *p_name, const char *const **p_args, uint32_t p_argcount);
-
-template <typename... VarArgs>
-MethodDefinition D_METHOD(const char *p_name, const VarArgs... p_args) {
-	const char *args[sizeof...(p_args) + 1] = { p_args..., nullptr }; // +1 makes sure zero sized arrays are also supported.
-	const char *const *argptrs[sizeof...(p_args) + 1];
-	for (uint32_t i = 0; i < sizeof...(p_args); i++) {
-		argptrs[i] = &args[i];
-	}
-
-	return D_METHODP(p_name, sizeof...(p_args) == 0 ? nullptr : (const char *const **)argptrs, sizeof...(p_args));
-}
+#define D_METHOD(m_c, ...) MethodDefinition(m_c, { __VA_ARGS__ })
 
 #else
 
@@ -105,7 +95,6 @@ MethodDefinition D_METHOD(const char *p_name, const VarArgs... p_args) {
 
 class ClassDB {
 	friend class Object;
-	friend class GDType;
 
 public:
 	enum APIType {
@@ -121,7 +110,7 @@ public:
 		APIType api = API_NONE;
 		ClassInfo *inherits_ptr = nullptr;
 		void *class_ptr = nullptr;
-		GDType *gdtype = nullptr;
+		ObjectGDType *gdtype = nullptr;
 
 		ObjectGDExtension *gdextension = nullptr;
 
@@ -129,7 +118,6 @@ public:
 		List<MethodInfo> virtual_methods;
 		HashMap<StringName, MethodInfo> virtual_methods_map;
 		HashMap<StringName, Vector<Error>> method_error_values;
-		HashMap<StringName, List<StringName>> linked_properties;
 #endif // DEBUG_ENABLED
 
 #ifdef TOOLS_ENABLED
@@ -199,7 +187,7 @@ public:
 	static APIType current_api;
 	static HashMap<APIType, uint32_t> api_hashes_cache;
 
-	static void _add_class(GDType &p_class, const GDType *p_inherits);
+	static void _add_class(ObjectGDType &p_class, const ObjectGDType *p_inherits);
 
 	static HashMap<StringName, HashMap<StringName, Variant>> default_values;
 	static HashSet<StringName> default_values_cached;
@@ -216,7 +204,7 @@ public:
 
 	// Types added here will be automatically cleaned up on engine shutdown.
 	// Only add types that aren't cleaned up in another way.
-	static LocalVector<GDType **> gdtype_autorelease_pool;
+	static LocalVector<ObjectGDType **> gdtype_autorelease_pool;
 
 private:
 	// Non-locking variants of get_parent_class and is_parent_class.
@@ -229,6 +217,9 @@ private:
 	static Object *_instantiate_internal(const StringName &p_class, bool p_require_real_class = false, bool p_notify_postinitialize = true, bool p_exposed_only = true, bool p_with_refcount = false);
 
 	static bool _can_instantiate(ClassInfo *p_class_info, bool p_exposed_only = true);
+
+	// Read-lock-only variant of class_get_default_property_value.
+	static Variant _class_get_cached_default_property_value(const StringName &p_class, const StringName &p_property, bool *r_valid = nullptr);
 
 public:
 	template <typename T>
@@ -317,7 +308,7 @@ public:
 	static void get_extension_class_list(const Ref<GDExtension> &p_extension, List<StringName> *p_classes);
 	static ObjectGDExtension *get_placeholder_extension(const StringName &p_class);
 #endif
-	static const GDType *get_gdtype(const StringName &p_class);
+	static const ObjectGDType *get_gdtype(const StringName &p_class);
 	static void get_inheriters_from_class(const StringName &p_class, LocalVector<StringName> &p_classes);
 	static void get_direct_inheriters_from_class(const StringName &p_class, List<StringName> *p_classes);
 	static StringName get_parent_class_nocheck(const StringName &p_class);
@@ -340,24 +331,6 @@ public:
 
 	static uint32_t get_api_hash(APIType p_api);
 
-	template <typename>
-	struct member_function_traits;
-
-	template <typename R, typename T, typename... Args>
-	struct member_function_traits<R (T::*)(Args...)> {
-		using return_type = R;
-	};
-
-	template <typename R, typename T, typename... Args>
-	struct member_function_traits<R (T::*)(Args...) const> {
-		using return_type = R;
-	};
-
-	template <typename R, typename... Args>
-	struct member_function_traits<R (*)(Args...)> {
-		using return_type = R;
-	};
-
 	template <typename N, typename M, typename... VarArgs>
 	static MethodBind *bind_method(N p_method_name, M p_method, VarArgs... p_args) {
 		Variant args[sizeof...(p_args) + 1] = { p_args..., Variant() }; // +1 makes sure zero sized arrays are also supported.
@@ -366,9 +339,6 @@ public:
 			argptrs[i] = &args[i];
 		}
 		MethodBind *bind = create_method_bind(p_method);
-		if constexpr (std::is_same_v<typename member_function_traits<M>::return_type, Object *>) {
-			bind->set_return_type_is_raw_object_ptr(true);
-		}
 		return bind_methodfi(METHOD_FLAGS_DEFAULT, bind, false, p_method_name, sizeof...(p_args) == 0 ? nullptr : (const Variant **)argptrs, sizeof...(p_args));
 	}
 
@@ -381,9 +351,6 @@ public:
 		}
 		MethodBind *bind = create_static_method_bind(p_method);
 		bind->set_instance_class(p_class);
-		if constexpr (std::is_same_v<typename member_function_traits<M>::return_type, Object *>) {
-			bind->set_return_type_is_raw_object_ptr(true);
-		}
 		return bind_methodfi(METHOD_FLAGS_DEFAULT, bind, false, p_method_name, sizeof...(p_args) == 0 ? nullptr : (const Variant **)argptrs, sizeof...(p_args));
 	}
 
@@ -395,9 +362,6 @@ public:
 			argptrs[i] = &args[i];
 		}
 		MethodBind *bind = create_method_bind(p_method);
-		if constexpr (std::is_same_v<typename member_function_traits<M>::return_type, Object *>) {
-			bind->set_return_type_is_raw_object_ptr(true);
-		}
 		return bind_methodfi(METHOD_FLAGS_DEFAULT, bind, true, p_method_name, sizeof...(p_args) == 0 ? nullptr : (const Variant **)argptrs, sizeof...(p_args));
 	}
 
@@ -410,9 +374,6 @@ public:
 		}
 		MethodBind *bind = create_static_method_bind(p_method);
 		bind->set_instance_class(p_class);
-		if constexpr (std::is_same_v<typename member_function_traits<M>::return_type, Object *>) {
-			bind->set_return_type_is_raw_object_ptr(true);
-		}
 		return bind_methodfi(METHOD_FLAGS_DEFAULT, bind, true, p_method_name, sizeof...(p_args) == 0 ? nullptr : (const Variant **)argptrs, sizeof...(p_args));
 	}
 
@@ -423,9 +384,6 @@ public:
 		MethodBind *bind = create_vararg_method_bind(p_method, p_info, p_return_nil_is_variant);
 		ERR_FAIL_NULL_V(bind, nullptr);
 
-		if constexpr (std::is_same_v<typename member_function_traits<M>::return_type, Object *>) {
-			bind->set_return_type_is_raw_object_ptr(true);
-		}
 		return _bind_vararg_method(bind, p_name, p_default_args, false);
 	}
 
@@ -436,9 +394,6 @@ public:
 		MethodBind *bind = create_vararg_method_bind(p_method, p_info, p_return_nil_is_variant);
 		ERR_FAIL_NULL_V(bind, nullptr);
 
-		if constexpr (std::is_same_v<typename member_function_traits<M>::return_type, Object *>) {
-			bind->set_return_type_is_raw_object_ptr(true);
-		}
 		return _bind_vararg_method(bind, p_name, p_default_args, true);
 	}
 

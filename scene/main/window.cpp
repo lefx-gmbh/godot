@@ -693,7 +693,7 @@ void Window::set_taskbar_progress_value(float p_value) {
 void Window::set_taskbar_progress_state(DisplayServerEnums::ProgressState p_state) {
 	ERR_MAIN_THREAD_GUARD;
 	if (window_id != DisplayServerEnums::INVALID_WINDOW_ID) {
-		DisplayServer::get_singleton()->window_set_taskbar_progress_state(p_state);
+		DisplayServer::get_singleton()->window_set_taskbar_progress_state(p_state, window_id);
 	}
 }
 
@@ -987,6 +987,9 @@ void Window::_event_callback(DisplayServerEnums::WindowEvent p_event) {
 			_propagate_window_notification(this, NOTIFICATION_WM_OUTPUT_MAX_LINEAR_VALUE_CHANGED);
 			emit_signal(SNAME("output_max_linear_value_changed"), get_output_max_linear_value());
 		} break;
+		case DisplayServerEnums::WINDOW_EVENT_HINGE_STATUS_CHANGED: {
+			emit_signal(SNAME("hinge_status_changed"), DisplayServer::get_singleton()->screen_get_hinge_state(current_screen), DisplayServer::get_singleton()->screen_get_hinge_angle(current_screen));
+		}
 	}
 }
 
@@ -1348,9 +1351,9 @@ void Window::_update_window_size() {
 			DisplayServer::get_singleton()->window_set_max_size(max_size_used, window_id);
 			DisplayServer::get_singleton()->window_set_min_size(size_limit, window_id);
 			DisplayServer::get_singleton()->window_set_size(size, window_id);
-		} else if (Engine::get_singleton()->is_embedded_in_editor()) {
-			size = DisplayServer::get_singleton()->window_get_size(window_id); // Reset size.
 		}
+		// Always check size because WM or embedded window can mess with window set_size
+		size = DisplayServer::get_singleton()->window_get_size(window_id);
 	}
 
 	//update the viewport
@@ -1361,10 +1364,9 @@ void Window::_update_viewport_size() {
 	//update the viewport part
 
 #ifndef XR_DISABLED
-	// If `use_xr` set, we should skip this logic.
-	if (is_using_xr()) {
-		return;
-	}
+	const bool is_xr = is_using_xr();
+#else
+	const bool is_xr = false;
 #endif // XR_DISABLED
 
 	Size2i final_size;
@@ -1383,7 +1385,7 @@ void Window::_update_viewport_size() {
 		}
 	}
 
-	if (content_scale_mode == CONTENT_SCALE_MODE_DISABLED || content_scale_size.x == 0 || content_scale_size.y == 0) {
+	if (content_scale_mode == CONTENT_SCALE_MODE_DISABLED || content_scale_size.x == 0 || content_scale_size.y == 0 || is_xr) {
 		final_size = size;
 		final_size_override = Size2(size) / content_scale_factor;
 	} else {
@@ -1483,8 +1485,10 @@ void Window::_update_viewport_size() {
 		}
 	}
 
-	bool allocate = is_inside_tree() && visible && (window_id != DisplayServerEnums::INVALID_WINDOW_ID || embedder != nullptr);
-	_set_size(final_size, 1, final_size_override, allocate);
+	if (!is_xr) {
+		bool allocate = is_inside_tree() && visible && (window_id != DisplayServerEnums::INVALID_WINDOW_ID || embedder != nullptr);
+		_set_size(final_size, 1, final_size_override, allocate);
+	}
 
 	if (window_id != DisplayServerEnums::INVALID_WINDOW_ID) {
 		RenderingServer::get_singleton()->viewport_attach_to_screen(get_viewport_rid(), attach_to_screen_rect, window_id);
@@ -1494,7 +1498,7 @@ void Window::_update_viewport_size() {
 
 	notification(NOTIFICATION_WM_SIZE_CHANGED);
 
-	if (embedder) {
+	if (embedder && !is_xr) {
 		float scale = MIN(embedder->stretch_transform.get_scale().width, embedder->stretch_transform.get_scale().height);
 		Viewport::set_oversampling_override(scale);
 		Size2 s = Size2(final_size.width * scale, final_size.height * scale).ceil();
@@ -3772,6 +3776,7 @@ void Window::_bind_methods() {
 	ADD_SIGNAL(MethodInfo("titlebar_changed"));
 	ADD_SIGNAL(MethodInfo("title_changed"));
 	ADD_SIGNAL(MethodInfo("output_max_linear_value_changed", PropertyInfo(Variant::FLOAT, "output_max_linear_value")));
+	ADD_SIGNAL(MethodInfo("hinge_status_changed", PropertyInfo(Variant::INT, "status", PROPERTY_HINT_ENUM, "Closed,Fully Open,Partially Open,Unknown"), PropertyInfo(Variant::FLOAT, "angle")));
 
 	BIND_CONSTANT(NOTIFICATION_VISIBILITY_CHANGED);
 	BIND_CONSTANT(NOTIFICATION_THEME_CHANGED);

@@ -280,7 +280,7 @@ void RendererViewport::_configure_3d_render_buffers(Viewport *p_viewport) {
 			if (scaling_type == RSE::VIEWPORT_SCALING_3D_TYPE_TEMPORAL) {
 				// Implementation has been copied from ffxFsr2GetJitterPhaseCount.
 				// Also used for MetalFX Temporal scaling.
-				jitter_phase_count = uint32_t(8.0f * std::pow(float(target_width) / render_width, 2.0f));
+				jitter_phase_count = uint32_t(8.0f * Math::pow(float(target_width) / render_width, 2.0f));
 			} else if (use_taa) {
 				// Default jitter count for TAA.
 				jitter_phase_count = 16;
@@ -291,7 +291,7 @@ void RendererViewport::_configure_3d_render_buffers(Viewport *p_viewport) {
 
 			// At resolution scales lower than 1.0, use negative texture mipmap bias
 			// to compensate for the loss of sharpness.
-			const float texture_mipmap_bias = std::log2(MIN(scaling_3d_scale, 1.0)) + p_viewport->texture_mipmap_bias;
+			const float texture_mipmap_bias = Math::log2(MIN(scaling_3d_scale, 1.0)) + p_viewport->texture_mipmap_bias;
 
 			RenderSceneBuffersConfiguration rb_config;
 			rb_config.set_render_target(p_viewport->render_target);
@@ -917,8 +917,8 @@ void RendererViewport::draw_viewports(bool p_swap_buffers) {
 
 				// Sometimes the openxr swapchain has been recreated but the viewport has not been
 				// reconfigured yet, though they should be by the next frame.
-				ERR_CONTINUE(region.position.x + region.size.width > vp->internal_size.width ||
-						region.position.y + region.size.height > vp->internal_size.height);
+				ERR_CONTINUE_MSG(Size2i(xr_interface->get_render_target_size()) != vp->size,
+						"XR viewport has not been resized to the XR render target size yet, skipping this frame.");
 
 				RSG::texture_storage->render_target_set_render_region(vp->render_target, region);
 
@@ -1041,6 +1041,7 @@ void RendererViewport::viewport_set_use_xr(RID p_viewport, bool p_use_xr) {
 	// re-configured when enabling XR in draw_viewports().
 	if (!p_use_xr) {
 		viewport->view_count = 1;
+		RSG::texture_storage->render_target_set_render_region(viewport->render_target, Rect2i());
 		_configure_3d_render_buffers(viewport);
 	}
 }
