@@ -44,8 +44,8 @@ Our own builds carry other changes too. They are not the public branches. We did
 
 ## Limits
 
-- We did not test with a real graphics card. With a software renderer, 30 runs without the fix and 30 runs with it had no hang. One of the 30 runs with the fix ended with an abort in the editor help code, which this fix does not change. [#124594](https://github.com/godotengine/godot/issues/124594) describes the same abort on `4.7.2-stable`.
-- With the project setting `rendering/textures/vram_compression/cache_gpu_compressor` set to `false`, the first import still hangs. This is a different fault. Keep the default, `true`.
+- We did not test with a real graphics card. With a software renderer, 30 runs without the fix and 30 runs with it had no hang. One of the 30 runs with the fix ended with an abort in the editor help code, which this fix does not change. [#124594](https://github.com/godotengine/godot/issues/124594) describes the same abort on `4.7.2-stable`. [Another fix](fix-editor-help-thread-race.md) now removes it.
+- With the project setting `rendering/textures/vram_compression/cache_gpu_compressor` set to `false`, the first import still hangs on the branch `fix/betsy-own-thread`. This is a different fault. [Another fix](fix-betsy-free-device.md) removes it in `fixes/master`, `fixes/4.8` and `fixes/4.7`.
 - A script language from a GDExtension can still have a problem in two cases. If it compresses a texture while it starts, it blocks. If it compresses a texture while it shuts down, the Betsy thread attaches to it once more. We know of no language that does this.
 - The 2D and 3D physics servers can still use a pool task for their queue. We did not see a hang there, and we did not test it.
 
