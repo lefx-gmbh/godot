@@ -55,6 +55,7 @@
 
 static Mutex betsy_mutex;
 static BetsyCompressor *betsy = nullptr;
+static int betsy_users = 0; // Calls that use the compressor right now.
 
 static const BetsyShaderType FORMAT_TO_TYPE[BETSY_FORMAT_MAX] = {
 	BETSY_SHADER_BC1_STANDARD,
@@ -860,17 +861,26 @@ Error BetsyCompressor::_compress(BetsyFormat p_format, Image *r_img) {
 	return OK;
 }
 
-void ensure_betsy_exists() {
-	betsy_mutex.lock();
+static void acquire_betsy() {
+	MutexLock lock(betsy_mutex);
 	if (betsy == nullptr) {
 		betsy = memnew(BetsyCompressor);
 		betsy->init();
 	}
-	betsy_mutex.unlock();
+	betsy_users++;
+}
+
+static void release_betsy() {
+	MutexLock lock(betsy_mutex);
+	betsy_users--;
+	// Imports run in parallel, so only the last user may free the compressor.
+	if (betsy_users == 0 && !GLOBAL_GET("rendering/textures/vram_compression/cache_gpu_compressor")) {
+		free_device();
+	}
 }
 
 Error _betsy_compress_bptc(Image *r_img, Image::UsedChannels p_channels, Image::BPTCFormat p_bptc_format) {
-	ensure_betsy_exists();
+	acquire_betsy();
 	Image::Format format = r_img->get_format();
 	Error result = ERR_UNAVAILABLE;
 
@@ -882,15 +892,13 @@ Error _betsy_compress_bptc(Image *r_img, Image::UsedChannels p_channels, Image::
 		}
 	}
 
-	if (!GLOBAL_GET("rendering/textures/vram_compression/cache_gpu_compressor")) {
-		free_device();
-	}
+	release_betsy();
 
 	return result;
 }
 
 Error _betsy_compress_s3tc(Image *r_img, Image::UsedChannels p_channels) {
-	ensure_betsy_exists();
+	acquire_betsy();
 	Error result = ERR_UNAVAILABLE;
 
 	switch (p_channels) {
@@ -916,9 +924,7 @@ Error _betsy_compress_s3tc(Image *r_img, Image::UsedChannels p_channels) {
 			break;
 	}
 
-	if (!GLOBAL_GET("rendering/textures/vram_compression/cache_gpu_compressor")) {
-		free_device();
-	}
+	release_betsy();
 
 	return result;
 }
@@ -927,5 +933,6 @@ void free_device() {
 	if (betsy != nullptr) {
 		betsy->finish();
 		memdelete(betsy);
+		betsy = nullptr;
 	}
 }
