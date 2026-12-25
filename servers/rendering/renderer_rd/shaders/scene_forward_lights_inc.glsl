@@ -432,7 +432,8 @@ half sample_directional_soft_shadow(texture2D shadow, vec3 pssm_coord, vec2 tex_
 	if (blocker_count > 0.0) {
 		//blockers found, do soft shadow
 		blocker_average /= blocker_count;
-		float penumbra = (-pssm_coord.z + blocker_average) / (1.0 - blocker_average);
+		// For a directional light, the near plane is not the light position, so divide by the receiver depth, not the blocker depth.
+		float penumbra = (-pssm_coord.z + blocker_average) / (1.0 - pssm_coord.z);
 		tex_scale *= penumbra;
 
 		float s = 0.0;
