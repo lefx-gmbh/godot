@@ -186,6 +186,8 @@ public:
 	virtual void get_script_signal_list(List<MethodInfo> *r_signals) const = 0;
 
 	virtual bool get_property_default_value(const StringName &p_property, Variant &r_value) const = 0;
+	// Returns `true` if the property accepts values of any type although its `PropertyInfo` names a type.
+	virtual bool is_property_untyped(const StringName &p_property) const { return false; }
 
 	virtual void update_exports() {} //editor tool
 	virtual void get_script_method_list(List<MethodInfo> *r_list) const = 0;
@@ -382,6 +384,11 @@ public:
 	void update(const List<PropertyInfo> &p_properties, const HashMap<StringName, Variant> &p_values); //likely changed in editor
 
 	virtual bool is_placeholder() const override { return true; }
+
+	// Returns the value as `set()` compares and stores it. A value that has no comparison with the default value, for example
+	// an Array for a packed array, is converted to the declared type, as when a property of a running script is set.
+	// A running script rejects a packed array for a typed array, so such a value is returned without a change.
+	Variant convert_value(const StringName &p_name, const Variant &p_value) const;
 
 	virtual void property_set_fallback(const StringName &p_name, const Variant &p_value, bool *r_valid = nullptr) override;
 	virtual Variant property_get_fallback(const StringName &p_name, bool *r_valid = nullptr) override;
