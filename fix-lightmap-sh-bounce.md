@@ -1,6 +1,6 @@
 # Directional lightmaps get the full bounce light
 
-Branch: [`fix/lightmap-sh-bounce`](https://github.com/lefx-gmbh/godot/tree/fix/lightmap-sh-bounce), on top of Godot `master`. It is in `fixes/master` and `fixes/4.8`. It is not in `fixes/4.7` yet.
+Branch: [`fix/lightmap-sh-bounce`](https://github.com/lefx-gmbh/godot/tree/fix/lightmap-sh-bounce), on top of Godot `master`. It is in `fixes/master`, `fixes/4.8` and `fixes/4.7`.
 
 ## Problem
 
@@ -21,12 +21,14 @@ No Godot issue found. We measured the behavior itself: a 20 m white plane under 
 | --- | --- |
 | Unchanged build of the same Godot `master` commit | 0.81 |
 | `fix/lightmap-sh-bounce` | 0.97 |
+| `fixes/4.7` without the fix | 0.81 |
+| `fixes/4.7` | 0.97 |
 
-The non-directional value is 1.00 on all builds, which is the exact value for this case. `fixes/master` has the same lightmapper code as `fix/lightmap-sh-bounce`. We did not measure it separately.
+The non-directional value is 1.00 on all builds, which is the exact value for this case. `fixes/master` and `fixes/4.8` also have the fix [Baked lightmaps keep light out of closed corners](https://github.com/lefx-gmbh/godot/blob/fixes/master/fix-lightmap-leaks-seams.md), which changes the lightmapper too. `fixes/4.7` does not have it. We did not measure `fixes/master` and `fixes/4.8` separately. The lightmapper code of `fixes/4.7` without the fix is the same as in `4.7.2-stable`.
 
 We also measured the fix with our own test scenes, on a build with the same lightmapper code on an earlier Godot `master` commit. Godot changed no lightmapper file between the two commits. With other sky shapes and a tilted plane, the ratio is between 0.95 and 1.02. Before the fix it was between 0.81 and 1.05. Scenes with only a baked sun do not change.
 
-We measured on an NVIDIA GeForce RTX 3070 (driver 610.74), which rounds toward zero on this store. On a driver that rounds to the nearest value, we expect a smaller change. We did not measure that.
+We measured on an NVIDIA GeForce RTX 3070 (driver 610.74, and 610.88 for `fixes/4.7`), which rounds toward zero on this store. On a driver that rounds to the nearest value, we expect a smaller change. We did not measure that.
 
 ## Limits
 
