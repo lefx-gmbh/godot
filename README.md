@@ -57,6 +57,7 @@ Each fix has a page with the problem, the cause, the Godot issues we measured, a
 | [Detach Script keeps the values of a custom type](fix-detach-script-values.md) | #120143 | `fix/detach-script-values` |
 | [A NodePath to a property survives moving its node](fix-nodepath-subnames.md) | #122468 | `fix/nodepath-subnames` |
 | [FBX import respects `animation/import=false`](fix-fbx-animation-import-option.md) | none found | `fix/fbx-animation-import-option` |
+| [Directional lightmaps get the full bounce light](fix-lightmap-sh-bounce.md) | none found | `fix/lightmap-sh-bounce` |
 | [Compatibility: multiply-blended materials are not scaled by exposure](fix-compat-multiply-exposure.md) | none found | `fix/compat-multiply-exposure` |
 | [Compatibility: sky light keeps its HDR values](fix-compat-sky-radiance-hdr.md) | none found | `fix/compat-sky-radiance-hdr` |
 | [Compatibility: reflection probes render without exposure and stale shadows](fix-compat-probe-capture.md) | none found | `fix/compat-probe-capture` |
