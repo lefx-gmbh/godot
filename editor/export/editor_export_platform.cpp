@@ -1470,6 +1470,9 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 			custom_scene_hash = hash_murmur3_one_64(hash, custom_scene_hash);
 		}
 	}
+	if (!customize_scenes_plugins.is_empty()) {
+		custom_resources_hash = hash_murmur3_one_32(custom_scene_hash, custom_resources_hash);
+	}
 
 	// Add any files that might've been defined during the initial steps of the export plugins.
 	err = add_shared_objects_and_extra_files_from_export_plugins();
@@ -1480,16 +1483,22 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 	HashMap<String, FileExportCache> export_cache;
 	String export_base_path = ProjectSettings::get_singleton()->get_project_data_path().path_join("exported/") + itos(custom_resources_hash);
 
+	// Another editor build may convert or customize files differently, so it must not reuse them.
+	// This is stored per file and not part of the folder name, which keeps the paths in the exported pack stable (patches rely on them).
+	const String editor_build = (String(GODOT_VERSION_FULL_BUILD) + "." + GODOT_VERSION_HASH).md5_text();
+
 	bool convert_text_to_binary = get_project_setting(p_preset, "editor/export/convert_text_resources_to_binary");
 
 	if (convert_text_to_binary || !customize_resources_plugins.is_empty() || !customize_scenes_plugins.is_empty()) {
 		// See if we have something to open
-		Ref<FileAccess> f = FileAccess::open(export_base_path.path_join("file_cache"), FileAccess::READ);
+		const String fcache = export_base_path.path_join("file_cache");
+		bool has_other_build = false;
+		Ref<FileAccess> f = FileAccess::open(fcache, FileAccess::READ);
 		if (f.is_valid()) {
 			String l = f->get_line();
 			while (l != String()) {
 				Vector<String> fields = l.split("::");
-				if (fields.size() == 4) {
+				if (fields.size() == 5 && fields[4] == editor_build) {
 					FileExportCache fec;
 					const String &path = fields[0];
 					fec.source_md5 = fields[1].strip_edges();
@@ -1497,8 +1506,17 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 					fec.saved_path = fields[3];
 					fec.used = false; // Assume unused until used.
 					export_cache[path] = fec;
+				} else {
+					has_other_build = true;
 				}
 				l = f->get_line();
+			}
+			f.unref(); // Close the file, so that it can be deleted.
+
+			// This export overwrites the converted files of the other build, but writes the new list only at the end.
+			// Without the list, the other build can't take the files for its own if this export is aborted.
+			if (has_other_build && DirAccess::remove_absolute(fcache) != OK) {
+				add_message(EXPORT_MESSAGE_WARNING, TTR("Export"), vformat(TTR("Can't delete the export cache of another editor version: \"%s\". Delete it manually, or that version may export outdated files."), fcache));
 			}
 		} else {
 			// create the path
@@ -1738,7 +1756,7 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 		if (f.is_valid()) {
 			for (const KeyValue<String, FileExportCache> &E : export_cache) {
 				if (E.value.used) { // May be old, unused
-					String l = E.key + "::" + E.value.source_md5 + "::" + itos(E.value.source_modified_time) + "::" + E.value.saved_path;
+					String l = E.key + "::" + E.value.source_md5 + "::" + itos(E.value.source_modified_time) + "::" + E.value.saved_path + "::" + editor_build;
 					f->store_line(l);
 				}
 			}
