@@ -42,7 +42,7 @@ Two open pull requests are older than this fix: [#125727](https://github.com/god
 
 ## What you must do
 
-1. Delete the folder `.godot/exported` in your project once, after you change to a build with this fix. Godot keeps converted files there. It does not convert them again when only the editor changes, so the next export could still contain the old files.
+1. If your build has only this fix, for example from the branch `fix/exported-packed-array-default`, delete the folder `.godot/exported` in your project once. Godot keeps converted files there. It does not convert them again when only the editor changes, so the next export could still contain the old files. With `fixes/master`, `fixes/4.8` or `fixes/4.7`, this is not necessary, because these branches also have [another fix](fix-export-cache-outdated-files.md) for that.
 2. Look for values that are already lost in your scenes and resources. The fix cannot bring them back. Take them from version control.
 
 ## Measured
