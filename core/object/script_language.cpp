@@ -603,28 +603,67 @@ bool PlaceHolderScriptInstance::set(const StringName &p_name, const Variant &p_v
 		return false;
 	}
 
+	// Without the conversion, the comparisons below would fail for an Array and a packed array.
+	const Variant value = convert_value(p_name, p_value);
+	Variant defval;
+	const bool has_defval = script->get_property_default_value(p_name, defval);
+
 	if (values.has(p_name)) {
-		Variant defval;
-		if (script->get_property_default_value(p_name, defval)) {
+		if (has_defval) {
 			// The evaluate function ensures that a NIL variant is equal to e.g. an empty Resource.
-			// Simply doing defval == p_value does not do this.
-			if (Variant::evaluate(Variant::OP_EQUAL, defval, p_value)) {
+			// Simply doing defval == value does not do this.
+			if (Variant::evaluate(Variant::OP_EQUAL, defval, value)) {
 				values.erase(p_name);
 				return true;
 			}
 		}
-		values[p_name] = p_value;
+		values[p_name] = value;
 		return true;
-	} else {
-		Variant defval;
-		if (script->get_property_default_value(p_name, defval)) {
-			if (Variant::evaluate(Variant::OP_NOT_EQUAL, defval, p_value)) {
-				values[p_name] = p_value;
-			}
-			return true;
+	} else if (has_defval) {
+		if (Variant::evaluate(Variant::OP_NOT_EQUAL, defval, value)) {
+			values[p_name] = value;
 		}
+		return true;
 	}
 	return false;
+}
+
+Variant PlaceHolderScriptInstance::convert_value(const StringName &p_name, const Variant &p_value) const {
+	if (script->is_placeholder_fallback_enabled()) {
+		return p_value;
+	}
+
+	Variant defval;
+	if (!script->get_property_default_value(p_name, defval)) {
+		return p_value;
+	}
+	const Variant::Type type = defval.get_type();
+	if (Variant::get_validated_operator_evaluator(Variant::OP_EQUAL, type, p_value.get_type()) != nullptr || !Variant::can_convert_strict(p_value.get_type(), type)) {
+		return p_value;
+	}
+	// The conversion gives an array without an element type. A running script does not accept it for a typed array.
+	if (type == Variant::ARRAY && defval.operator Array().is_typed()) {
+		return p_value;
+	}
+
+	// The type of the default value is only binding if the property is declared with it.
+	bool is_declared_type = false;
+	for (const PropertyInfo &E : properties) {
+		// A group can have the same name as a property.
+		if (E.name == p_name && !(E.usage & (PROPERTY_USAGE_GROUP | PROPERTY_USAGE_SUBGROUP | PROPERTY_USAGE_CATEGORY))) {
+			is_declared_type = E.type == type && !script->is_property_untyped(p_name);
+			break;
+		}
+	}
+	if (!is_declared_type) {
+		return p_value;
+	}
+
+	Variant converted;
+	const Variant *arg = &p_value;
+	Callable::CallError ce;
+	Variant::construct(type, converted, &arg, 1, ce);
+	return ce.error == Callable::CallError::CALL_OK ? converted : p_value;
 }
 
 bool PlaceHolderScriptInstance::get(const StringName &p_name, Variant &r_ret) const {

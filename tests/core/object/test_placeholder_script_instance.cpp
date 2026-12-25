@@ -224,6 +224,80 @@ TEST_SUITE("[PlaceholderScriptInstance]") {
 		CHECK_EQ(obj->get("prop_a"), Variant(1));
 	}
 
+	TEST_CASE("Setting a value of a type that has no comparison with the default value.") {
+		// There is no operator to compare an Array with a packed array.
+		Ref<_MockScript> scr = memnew(_MockScript);
+		scr->property_infos.push_back(PropertyInfo(Variant::PACKED_STRING_ARRAY, "prop_a"));
+		scr->default_values.insert("prop_a", PackedStringArray({ "default" }));
+		MAKE_INSTANCE(scr);
+
+		SUBCASE("A value that converts must be kept, with the type of the default value.") {
+			CHECK(inst->set("prop_a", Array({ "value" })));
+			CHECK_EQ(obj->get("prop_a"), Variant(PackedStringArray({ "value" })));
+			// The property now has an own value. Setting it again takes another path.
+			CHECK(inst->set("prop_a", Array({ "second" })));
+			CHECK_EQ(obj->get("prop_a"), Variant(PackedStringArray({ "second" })));
+			CHECK(inst->set("prop_a", Array({ "default" })));
+			bool is_override = true;
+			inst->get_property_type("prop_a", &is_override);
+			CHECK_FALSE(is_override);
+		}
+
+		SUBCASE("A value that converts to the default value must not become an override.") {
+			CHECK(inst->set("prop_a", Array({ "default" })));
+			bool is_override = true;
+			inst->get_property_type("prop_a", &is_override);
+			CHECK_FALSE(is_override);
+		}
+
+		SUBCASE("A value of an unrelated type must not replace the default value.") {
+			CHECK(inst->set("prop_a", 1));
+			CHECK_EQ(obj->get("prop_a"), Variant(PackedStringArray({ "default" })));
+		}
+	}
+
+	TEST_CASE("Setting a packed array for a property that is a typed array.") {
+		// The conversion gives an array without a type, which a running script does not accept for a typed array.
+		Ref<_MockScript> scr = memnew(_MockScript);
+		scr->property_infos.push_back(PropertyInfo(Variant::ARRAY, "typed"));
+		scr->property_infos.push_back(PropertyInfo(Variant::ARRAY, "untyped"));
+		scr->default_values.insert("typed", TypedArray<int>({ 1 }));
+		scr->default_values.insert("untyped", Array({ 1 }));
+		MAKE_INSTANCE(scr);
+
+		inst->set("typed", PackedStringArray({ "value" }));
+		CHECK_EQ(obj->get("typed"), Variant(TypedArray<int>({ 1 })));
+		bool is_override = true;
+		inst->get_property_type("typed", &is_override);
+		CHECK_FALSE(is_override);
+		CHECK_EQ(inst->convert_value("typed", PackedStringArray({ "value" })).get_type(), Variant::PACKED_STRING_ARRAY);
+
+		inst->set("untyped", PackedStringArray({ "value" }));
+		CHECK_EQ(obj->get("untyped"), Variant(Array({ "value" })));
+	}
+
+	TEST_CASE("Setting a value of another type for a property without a declared type.") {
+		Ref<_MockScript> scr = memnew(_MockScript);
+		scr->property_infos.push_back(PropertyInfo(Variant::NIL, "prop_a", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_NIL_IS_VARIANT));
+		scr->default_values.insert("prop_a", Vector2i(1, 2));
+		MAKE_INSTANCE(scr);
+
+		CHECK(inst->set("prop_a", Vector2i(9, 9)));
+		CHECK(inst->set("prop_a", Vector2(1.5, 2.5)));
+		CHECK_EQ(obj->get("prop_a"), Variant(Vector2(1.5, 2.5)));
+	}
+
+	TEST_CASE("Setting a value of another type for a property that has the same name as a group.") {
+		Ref<_MockScript> scr = memnew(_MockScript);
+		scr->property_infos.push_back(PropertyInfo(Variant::NIL, "prop_a", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_GROUP));
+		scr->property_infos.push_back(PropertyInfo(Variant::PACKED_STRING_ARRAY, "prop_a"));
+		scr->default_values.insert("prop_a", PackedStringArray());
+		MAKE_INSTANCE(scr);
+
+		CHECK(inst->set("prop_a", Array({ "value" })));
+		CHECK_EQ(obj->get("prop_a"), Variant(PackedStringArray({ "value" })));
+	}
+
 	TEST_CASE("Updating the scripts default values.") {
 		Ref<_MockScript> scr = memnew(_MockScript);
 		scr->property_infos.push_back(PropertyInfo(Variant::INT, "prop_a"));

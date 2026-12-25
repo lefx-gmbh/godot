@@ -388,6 +388,10 @@ bool GDScript::get_property_default_value(const StringName &p_property, Variant 
 	HashMap<StringName, Variant>::ConstIterator E = member_default_values_cache.find(p_property);
 	if (E) {
 		r_value = E->value;
+		if (r_value.get_type() >= Variant::PACKED_BYTE_ARRAY) {
+			// Variants share packed arrays by reference. Without a copy, a change in place would change the default value.
+			r_value = r_value.duplicate();
+		}
 		return true;
 	}
 
@@ -396,6 +400,14 @@ bool GDScript::get_property_default_value(const StringName &p_property, Variant 
 	}
 #endif
 	return false;
+}
+
+bool GDScript::is_property_untyped(const StringName &p_property) const {
+#ifdef TOOLS_ENABLED
+	return untyped_members_cache.has(p_property) || (base_cache.is_valid() && base_cache->is_property_untyped(p_property));
+#else
+	return false;
+#endif
 }
 
 ScriptInstance *GDScript::instance_create(Object *p_this) {
@@ -543,6 +555,7 @@ bool GDScript::_update_exports(bool *r_err, bool p_recursive_call, PlaceHolderSc
 
 			members_cache.clear();
 			member_default_values_cache.clear();
+			untyped_members_cache.clear();
 			_signals.clear();
 
 			members_cache.push_back(get_class_category());
@@ -557,6 +570,10 @@ bool GDScript::_update_exports(bool *r_err, bool p_recursive_call, PlaceHolderSc
 						members_cache.push_back(member.variable->export_info);
 						Variant default_value = analyzer.make_variable_default_value(member.variable);
 						member_default_values_cache[member.variable->identifier->name] = default_value;
+						// The export information has the type of the initializer in this case.
+						if (!member.variable->type_constraint.is_hard_type() || member.variable->type_constraint.is_variant()) {
+							untyped_members_cache.insert(member.variable->identifier->name);
+						}
 					} break;
 					case GDScriptParser::ClassNode::Member::SIGNAL: {
 						_signals[member.signal->identifier->name] = member.signal->method_info;

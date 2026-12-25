@@ -134,6 +134,14 @@ Variant PropertyUtils::get_property_default_value(const Object *p_object, const 
 					} else {
 						value_in_ancestor = node->get_node_or_null(value_in_ancestor);
 					}
+				} else if (node->get_script_instance() && node->get_script_instance()->is_placeholder()) {
+					// The placeholder can store the value with another type than the scene file.
+					// Otherwise, the property value would be considered as overridden.
+					// The cast fails for script instances from GDExtension, which can also be placeholders.
+					const PlaceHolderScriptInstance *placeholder = dynamic_cast<const PlaceHolderScriptInstance *>(node->get_script_instance());
+					if (placeholder) {
+						value_in_ancestor = placeholder->convert_value(p_property, value_in_ancestor);
+					}
 				}
 				return value_in_ancestor;
 			}
