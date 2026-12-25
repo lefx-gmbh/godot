@@ -14,7 +14,7 @@ This is correct when the near plane is at the light. A directional light has no 
 
 The fix divides by the depth of the surface instead. The filter radius then never becomes larger than the search radius.
 
-File: `servers/rendering/renderer_rd/shaders/scene_forward_lights_inc.glsl`, function `sample_directional_soft_shadow()`. An open pull request for Godot changes the same line to the same formula, with additional limits on the result.
+File: `servers/rendering/renderer_rd/shaders/scene_forward_lights_inc.glsl`, function `sample_directional_soft_shadow()`. An open pull request for Godot, [#125655](https://github.com/godotengine/godot/pull/125655) by Inv0ker1804, is older than this fix. It changes the same line to the same formula, and also limits the result.
 
 ## Measured
 
