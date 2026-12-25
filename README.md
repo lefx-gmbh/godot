@@ -44,6 +44,7 @@ Each fix has a page with the problem, the cause, the Godot issues we measured, a
 | [Inherited scenes keep up with their base scene](fix-inherited-scenes.md) | #41492, #43032, #57089, #28090, #94912 | `fix/stale-base-scene-state`, `fix/editor-reload-base-chain` |
 | [A cleared Node reference stays cleared](fix-clear-node-reference.md) | #92879 | `fix/clear-node-reference` |
 | [An exported value survives a change of its type](fix-exported-type-change.md) | #46103 | `fix/exported-type-change` |
+| [Exported packed arrays keep their values](fix-exported-packed-array-default.md) | #124452, #77133 | `fix/exported-packed-array-default` |
 | [Node references survive Save Branch as Scene](fix-save-branch-references.md) | #84016 | `fix/save-branch-references` |
 | [Duplicating a node keeps every property marked ALWAYS_DUPLICATE](fix-duplicate-always-flag.md) | #82819 | `fix/duplicate-always-flag` |
 | [`.import` files of 3D scenes stay small](fix-import-slice-bloat.md) | #68936 | `fix/import-slice-bloat` |
