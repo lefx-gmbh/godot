@@ -1395,12 +1395,13 @@ void RasterizerSceneGLES3::_fill_render_list(RenderListType p_render_list, const
 			inst->area_light_gl_cache.clear();
 			inst->reflection_probes_local_transform_cache.clear();
 			inst->reflection_probe_rid_cache.clear();
-			uint64_t current_frame = RSG::rasterizer->get_frame_number();
+			// Not the frame number: several views and probe faces can render in one frame.
+			uint64_t current_pass = get_scene_pass();
 
 			if (inst->paired_omni_light_count) {
 				for (uint32_t j = 0; j < inst->paired_omni_light_count; j++) {
 					RID light_instance = inst->paired_omni_lights[j];
-					if (light_storage->light_instance_get_render_pass(light_instance) != current_frame) {
+					if (light_storage->light_instance_get_render_pass(light_instance) != current_pass) {
 						continue;
 					}
 					RID light = light_storage->light_instance_get_base_light(light_instance);
@@ -1423,7 +1424,7 @@ void RasterizerSceneGLES3::_fill_render_list(RenderListType p_render_list, const
 			if (inst->paired_spot_light_count) {
 				for (uint32_t j = 0; j < inst->paired_spot_light_count; j++) {
 					RID light_instance = inst->paired_spot_lights[j];
-					if (light_storage->light_instance_get_render_pass(light_instance) != current_frame) {
+					if (light_storage->light_instance_get_render_pass(light_instance) != current_pass) {
 						continue;
 					}
 					RID light = light_storage->light_instance_get_base_light(light_instance);
@@ -1445,7 +1446,7 @@ void RasterizerSceneGLES3::_fill_render_list(RenderListType p_render_list, const
 			if (inst->paired_area_light_count) {
 				for (uint32_t j = 0; j < inst->paired_area_light_count; j++) {
 					RID light_instance = inst->paired_area_lights[j];
-					if (light_storage->light_instance_get_render_pass(light_instance) != current_frame) {
+					if (light_storage->light_instance_get_render_pass(light_instance) != current_pass) {
 						continue;
 					}
 					RID light = light_storage->light_instance_get_base_light(light_instance);
@@ -1954,7 +1955,7 @@ void RasterizerSceneGLES3::_setup_lights(const RenderDataGLES3 *p_render_data, b
 			} break;
 		}
 
-		li->last_pass = RSG::rasterizer->get_frame_number();
+		li->last_pass = get_scene_pass();
 	}
 
 	if (r_omni_light_count) {
