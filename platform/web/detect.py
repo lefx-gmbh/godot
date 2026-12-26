@@ -1,4 +1,5 @@
 import os
+import re
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -100,6 +101,23 @@ def library_emitter(target, source, env):
     # aren't used and are recompiled instead.
     env.Depends(source, env.Value(get_compiler_version(env)))
     return target, source
+
+
+# The same as the MinGW escape in platform/windows/detect.py.
+WINPATHSEP_RE = re.compile(r"\\([^\"'\\]|$)")
+
+
+def tempfile_arg_esc_func(arg):
+    from SCons.Subst import quote_spaces
+
+    # emcc reads a response file with POSIX rules, so a backslash or an apostrophe in a
+    # Windows path would be syntax. Only an absolute path holds the checkout root, which
+    # can contain an apostrophe. Double quotes keep it literal. Other arguments keep their
+    # quotes, which are shell syntax, and relative paths get forward slashes.
+    arg = str(arg)
+    if os.path.isabs(arg):
+        return '"' + arg.replace("\\", "/") + '"'
+    return WINPATHSEP_RE.sub(r"/\1", quote_spaces(arg))
 
 
 def configure(env: "SConsEnvironment"):
@@ -240,6 +258,11 @@ def configure(env: "SConsEnvironment"):
     # Use POSIX-style paths, required with TempFileMunge.
     env["ARCOM_POSIX"] = env["ARCOM"].replace("$TARGET", "$TARGET.posix").replace("$SOURCES", "$SOURCES.posix")
     env["ARCOM"] = "${TEMPFILE('$ARCOM_POSIX','$ARCOMSTR')}"
+    # The final link can be too long for cmd.exe as well. It holds absolute paths of the JS libraries.
+    env["LINKCOM_POSIX"] = env["LINKCOM"].replace("$TARGET", "$TARGET.posix").replace("$SOURCES", "$SOURCES.posix")
+    env["LINKCOM"] = "${TEMPFILE('$LINKCOM_POSIX','$LINKCOMSTR')}"
+    if os.name == "nt":
+        env["TEMPFILEARGESCFUNC"] = tempfile_arg_esc_func
 
     # All intermediate files are just object files.
     env["OBJPREFIX"] = ""
