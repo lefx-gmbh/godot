@@ -2008,6 +2008,9 @@ void RasterizerSceneGLES3::_setup_lights(const RenderDataGLES3 *p_render_data, b
 		RID base = li->light;
 
 		li->gl_id = index;
+		// Set below only if the light gets a shadow in this render. A stale id from an earlier
+		// render would put the light in a shadow pass without an atlas slot, and that pass is skipped.
+		li->shadow_id = -1;
 
 		Transform3D light_transform = li->transform;
 		Vector3 pos = inverse_transform.xform(light_transform.origin);
