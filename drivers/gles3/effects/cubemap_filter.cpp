@@ -130,6 +130,9 @@ void CubemapFilter::filter_radiance(GLuint p_source_cubemap, GLuint p_dest_cubem
 	glActiveTexture(GL_TEXTURE0);
 	glBindTexture(GL_TEXTURE_CUBE_MAP, p_source_cubemap);
 	glBindFramebuffer(GL_FRAMEBUFFER, p_dest_framebuffer);
+	// A reflection probe in Update Always mode filters right after its scene render, which leaves
+	// back-face culling on. The screen triangle is wound clockwise, so it would be culled.
+	glDisable(GL_CULL_FACE);
 
 	CubemapFilterShaderGLES3::ShaderVariant mode = CubemapFilterShaderGLES3::MODE_DEFAULT;
 
