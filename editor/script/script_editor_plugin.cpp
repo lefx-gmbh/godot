@@ -2562,7 +2562,8 @@ void ScriptEditor::_reload_scripts(bool p_refresh_only) {
 				Ref<Script> rel_scr = ResourceLoader::load(scr->get_path(), scr->get_class(), ResourceFormatLoader::CACHE_MODE_IGNORE);
 				ERR_CONTINUE(rel_scr.is_null());
 				scr->set_source_code(rel_scr->get_source_code());
-				scr->reload(true);
+				// Unlike `scr->reload()`, this includes derived scripts. Their live instances need the new member layout too.
+				scr->get_language()->reload_scripts({ scr }, true);
 
 				update_docs_from_script(scr);
 			}

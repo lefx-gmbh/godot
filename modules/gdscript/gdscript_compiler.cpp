@@ -2699,6 +2699,9 @@ Error GDScriptCompiler::_prepare_compilation(GDScript *p_script, const GDScriptP
 
 	p_script->cancel_pending_functions(true);
 
+	// An inner class can still be valid from the last compilation. If this one fails, its code must not run.
+	p_script->valid = false;
+
 	p_script->native = Ref<GDScriptNativeClass>();
 	p_script->base = Ref<GDScript>();
 	p_script->members.clear();
@@ -2976,7 +2979,9 @@ Error GDScriptCompiler::_prepare_compilation(GDScript *p_script, const GDScriptP
 		}
 	}
 
+	// Compiled code of other scripts relies on the types of static variables, also if this compilation fails.
 	p_script->static_variables.resize(p_script->static_variables_indices.size());
+	p_script->_static_default_init();
 
 	parsed_classes.insert(p_script);
 	parsing_classes.erase(p_script);
@@ -3063,17 +3068,6 @@ Error GDScriptCompiler::_compile_class(GDScript *p_script, const GDScriptParser:
 		}
 	}
 
-#ifdef DEBUG_ENABLED
-
-	//validate instances if keeping state
-
-	if (p_keep_state) {
-		for (SelfList<GDScriptInstance> *E = p_script->instances.first(); E; E = E->next()) {
-			E->self()->reload_members();
-		}
-	}
-#endif //DEBUG_ENABLED
-
 	has_static_data = p_class->has_static_data;
 
 	for (int i = 0; i < p_class->members.size(); i++) {
@@ -3091,8 +3085,6 @@ Error GDScriptCompiler::_compile_class(GDScript *p_script, const GDScriptParser:
 
 		has_static_data = has_static_data || inner_class->has_static_data;
 	}
-
-	p_script->_static_default_init();
 
 	p_script->valid = true;
 	return OK;
@@ -3300,6 +3292,16 @@ Error GDScriptCompiler::compile(const GDScriptParser *p_parser, GDScript *p_scri
 	if (err) {
 		return err;
 	}
+
+#ifdef DEBUG_ENABLED
+	// Give the instances the new layout before anything can fail, otherwise they do not match the new member indices.
+	// All classes must be prepared, because this checks the types of the values. It includes base classes in other files.
+	for (GDScript *script : parsed_classes) {
+		for (SelfList<GDScriptInstance> *E = script->instances.first(); E; E = E->next()) {
+			E->self()->reload_members();
+		}
+	}
+#endif // DEBUG_ENABLED
 
 	err = _compile_class(main_script, root, p_keep_state);
 	if (err) {
