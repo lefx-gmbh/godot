@@ -2729,6 +2729,9 @@ Error GDScriptCompiler::_prepare_compilation(GDScript *p_script, const GDScriptP
 
 	p_script->cancel_pending_functions(true);
 
+	// An inner class can still be valid from the last compilation. If this one fails, its code must not run.
+	p_script->valid = false;
+
 	p_script->native = Ref<GDScriptNativeClass>();
 	p_script->base = Ref<GDScript>();
 	p_script->members.clear();
@@ -2998,7 +3001,9 @@ Error GDScriptCompiler::_prepare_compilation(GDScript *p_script, const GDScriptP
 		}
 	}
 
+	// Compiled code of other scripts relies on the types of static variables, also if this compilation fails.
 	p_script->static_variables.resize(p_script->static_variables_indices.size());
+	p_script->_static_default_init();
 
 	parsed_classes.insert(p_script);
 	parsing_classes.erase(p_script);
@@ -3074,17 +3079,6 @@ Error GDScriptCompiler::_compile_class(GDScript *p_script, const GDScriptParser:
 		}
 	}
 
-#ifdef DEBUG_ENABLED
-
-	//validate instances if keeping state
-
-	if (p_keep_state) {
-		for (GDScriptInstance &instance : p_script->instances) {
-			instance.reload_members();
-		}
-	}
-#endif //DEBUG_ENABLED
-
 	has_static_data = p_class->has_static_data;
 
 	for (const GDScriptParser::ClassNode::Member &member : p_class->members) {
@@ -3099,12 +3093,6 @@ Error GDScriptCompiler::_compile_class(GDScript *p_script, const GDScriptParser:
 
 		has_static_data = has_static_data || inner_class->has_static_data;
 	}
-
-	p_script->_static_default_init();
-
-#ifdef DEBUG_ENABLED
-	p_script->old_member_indices.clear();
-#endif // DEBUG_ENABLED
 
 	p_script->valid = true;
 	return OK;
@@ -3308,6 +3296,17 @@ Error GDScriptCompiler::compile(const GDScriptParser *p_parser, GDScript *p_scri
 
 	main_script->_owner = nullptr;
 	RETURN_IF_ERROR(_prepare_compilation(main_script, parser->get_tree(), p_keep_state));
+
+#ifdef DEBUG_ENABLED
+	// Give the instances the new layout before anything can fail, otherwise the next reload does not know their layout.
+	// All classes must be prepared, because this checks the types of the values. It includes base classes in other files.
+	for (GDScript *script : parsed_classes) {
+		for (GDScriptInstance &instance : script->instances) {
+			instance.reload_members();
+		}
+		script->old_member_indices.clear();
+	}
+#endif // DEBUG_ENABLED
 
 	RETURN_IF_ERROR(_compile_class(main_script, root, p_keep_state));
 

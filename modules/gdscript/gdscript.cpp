@@ -722,6 +722,67 @@ void GDScript::_static_default_init() {
 	}
 }
 
+#ifdef DEBUG_ENABLED
+thread_local GDScript::ReloadScope *GDScript::ReloadScope::current = nullptr;
+
+void GDScript::ReloadScope::keep(const Variant &p_value) {
+	ERR_FAIL_NULL(current);
+	current->old_values.push_back(p_value);
+}
+
+GDScript::ReloadScope::ReloadScope() {
+	if (!current) {
+		current = this;
+	}
+}
+
+GDScript::ReloadScope::~ReloadScope() {
+	// The values are freed after this. If that reloads a script, the reload opens its own scope.
+	if (current == this) {
+		current = nullptr;
+	}
+}
+
+// Keeps the value that a variable had before a reload, but only if it matches the type that the variable has now.
+// Compiled code relies on that type. A container with other element types is copied if all its elements fit.
+static bool _keep_value_after_reload(const GDScriptDataType &p_type, const Variant &p_old_value, Variant &r_value) {
+	Variant value = p_old_value;
+	if (p_type.kind == GDScriptDataType::BUILTIN && p_type.builtin_type == Variant::FLOAT && p_old_value.get_type() == Variant::INT) {
+		value = double(p_old_value);
+	} else if (p_type.has_container_element_types() && p_type.builtin_type == p_old_value.get_type()) {
+		// `is_type()` is not enough, it accepts a dictionary if only its keys or only its values are typed.
+		value = GDScriptHelper::construct_empty_value_for_data_type(p_type);
+		const GDScriptDataType first_type = p_type.get_container_element_type_or_variant(0);
+		if (p_type.builtin_type == Variant::ARRAY && !Array(value).is_same_typed(p_old_value)) {
+			Array elements; // Without a type, so that `assign()` converts each element.
+			for (const Variant &element : Array(p_old_value)) {
+				if (!first_type.is_type(element, true)) {
+					return false;
+				}
+				elements.push_back(element);
+			}
+			Array(value).assign(elements);
+		} else if (p_type.builtin_type == Variant::DICTIONARY && !Dictionary(value).is_same_typed(p_old_value)) {
+			const GDScriptDataType value_type = p_type.get_container_element_type_or_variant(1);
+			Dictionary elements;
+			for (const KeyValue<Variant, Variant> &element : Dictionary(p_old_value)) {
+				if (!first_type.is_type(element.key, true) || !value_type.is_type(element.value, true)) {
+					return false;
+				}
+				elements[element.key] = element.value;
+			}
+			Dictionary(value).assign(elements);
+		} else {
+			value = p_old_value;
+		}
+	} else if (!p_type.is_type(p_old_value)) {
+		return false;
+	}
+	r_value = value;
+	return true;
+}
+#endif // DEBUG_ENABLED
+
 #ifdef TOOLS_ENABLED
 
 void GDScript::_save_old_static_data() {
@@ -734,9 +795,14 @@ void GDScript::_save_old_static_data() {
 
 void GDScript::_restore_old_static_data() {
 	for (KeyValue<StringName, MemberInfo> &E : old_static_variables_indices) {
-		if (static_variables_indices.has(E.key)) {
-			static_variables.write[static_variables_indices[E.key].index] = old_static_variables[E.value.index];
+		const MemberInfo *info = static_variables_indices.getptr(E.key);
+		if (info) {
+			// If the old value does not match, the variable keeps its new initial value.
+			_keep_value_after_reload(info->data_type, old_static_variables[E.value.index], static_variables.write[info->index]);
 		}
+	}
+	for (const Variant &value : old_static_variables) {
+		ReloadScope::keep(value);
 	}
 	old_static_variables_indices.clear();
 	old_static_variables.clear();
@@ -752,6 +818,11 @@ Error GDScript::reload(bool p_keep_state) {
 		return OK;
 	}
 	reloading = true;
+
+#ifdef DEBUG_ENABLED
+	// Declared before everything else, so that the old values are freed last, on every return.
+	ReloadScope reload_scope;
+#endif // DEBUG_ENABLED
 
 	bool has_instances;
 	{
@@ -908,6 +979,7 @@ Error GDScript::reload(bool p_keep_state) {
 	if (can_run) {
 		err = _static_init();
 		if (err) {
+			reloading = false;
 			return err;
 		}
 	}
@@ -2062,33 +2134,44 @@ const Variant GDScriptInstance::get_rpc_config() const {
 	return script->get_rpc_config();
 }
 
+#ifdef DEBUG_ENABLED
+Variant GDScript::_get_reloaded_member_value(const StringName &p_name, const GDScriptDataType &p_type) const {
+#ifdef TOOLS_ENABLED
+	// The default value is stored in the class that declares the member.
+	const GDScript *declaring_script = this;
+	while (declaring_script && !declaring_script->members.has(p_name)) {
+		declaring_script = declaring_script->base.ptr();
+	}
+	const Variant *default_value = declaring_script ? declaring_script->member_default_values.getptr(p_name) : nullptr;
+	// Dictionaries and all kinds of arrays are passed by reference, instances must not share them.
+	if (default_value && default_value->get_type() < Variant::DICTIONARY && p_type.is_type(*default_value)) {
+		return *default_value;
+	}
+#endif // TOOLS_ENABLED
+	return GDScriptHelper::construct_empty_value_for_data_type(p_type);
+}
+#endif // DEBUG_ENABLED
+
 void GDScriptInstance::reload_members() {
 #ifdef DEBUG_ENABLED
-
 	TightLocalVector<Variant> new_members;
 	new_members.resize(script->member_indices.size());
 
 	// Transfer the old members into their new position.
 	for (KeyValue<StringName, GDScript::MemberInfo> &E : script->member_indices) {
 		const GDScript::MemberInfo *old = script->old_member_indices.getptr(E.key);
-		bool member_value_assigned = false;
-
-		if (old != nullptr) {
-			const Variant value = members[old->index];
-			const bool is_same_type = E.value.data_type.is_type(value, false);
-			if (is_same_type) {
-				member_value_assigned = true;
-				new_members[E.value.index] = value;
-			}
-		}
-
-		if (!member_value_assigned) {
-			new_members[E.value.index] = GDScriptHelper::construct_empty_value_for_data_type(E.value.data_type);
+		Variant &value = new_members[E.value.index];
+		// Compiled code relies on the type of a member, so a new member must not stay null.
+		if (!old || !_keep_value_after_reload(E.value.data_type, members[old->index], value)) {
+			value = script->_get_reloaded_member_value(E.key, E.value.data_type);
 		}
 	}
-	members = std::move(new_members);
+	SWAP(members, new_members);
 
-#endif
+	for (const Variant &value : new_members) { // The old values now.
+		GDScript::ReloadScope::keep(value);
+	}
+#endif // DEBUG_ENABLED
 }
 
 GDScriptInstance::~GDScriptInstance() {
@@ -2472,22 +2555,18 @@ void GDScriptLanguage::profiling_collate_native_call_data(bool p_accumulated) {
 }
 
 struct GDScriptDepSort {
-	//must support sorting so inheritance works properly (parent must be reloaded first)
+	// The parent must be reloaded first. This compares the depth, because "is a base of" is not a valid order
+	// for sorting: most scripts are not related, and a script could then come before its base.
+	static int get_depth(const Ref<GDScript> &p_script) {
+		int depth = 0;
+		for (const GDScript *base = p_script->get_base().ptr(); base; base = base->get_base().ptr()) {
+			depth++;
+		}
+		return depth;
+	}
+
 	bool operator()(const Ref<GDScript> &A, const Ref<GDScript> &B) const {
-		if (A == B) {
-			return false; //shouldn't happen but..
-		}
-		const GDScript *I = B->get_base().ptr();
-		while (I) {
-			if (I == A.ptr()) {
-				// A is a base of B
-				return true;
-			}
-
-			I = I->get_base().ptr();
-		}
-
-		return false; //not a base
+		return get_depth(A) < get_depth(B);
 	}
 };
 
@@ -2555,6 +2634,9 @@ void GDScriptLanguage::reload_scripts(const Array &p_scripts) {
 
 		to_reload.insert(scr, HashMap<ObjectID, List<Pair<StringName, Variant>>>());
 	}
+
+	// An object of a derived script must not run code of its base script before the derived script is reloaded too.
+	GDScript::ReloadScope reload_scope;
 
 	for (KeyValue<Ref<GDScript>, HashMap<ObjectID, List<Pair<StringName, Variant>>>> &E : to_reload) {
 		Ref<GDScript> scr = E.key;
