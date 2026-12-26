@@ -166,6 +166,24 @@ private:
 
 	Error _static_init();
 	void _static_default_init(); // Initialize static variables with default values based on their types.
+#ifdef DEBUG_ENABLED
+	// Keeps the old values of variables until the outermost scope on this thread ends, so until all scripts of a
+	// reload are complete. An old value can hold the last reference to an object. Its `NOTIFICATION_PREDELETE`
+	// runs script code, which must not see a script or an instance that is only partly reloaded.
+	class ReloadScope {
+		static thread_local ReloadScope *current;
+		LocalVector<Variant> old_values;
+
+	public:
+		static void keep(const Variant &p_value);
+
+		ReloadScope();
+		~ReloadScope();
+	};
+
+	// The value of a member that a reload adds to an existing instance. It does not run the initializer.
+	Variant _get_reloaded_member_value(const StringName &p_name, const GDScriptDataType &p_type) const;
+#endif // DEBUG_ENABLED
 
 	SelfList<GDScriptInstance>::List instances;
 	bool destructing = false;

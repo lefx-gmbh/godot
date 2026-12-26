@@ -37,6 +37,7 @@
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "tests/test_macros.h"
+#include "tests/test_tools.h"
 #include "tests/test_utils.h"
 
 #ifdef TOOLS_ENABLED
@@ -112,6 +113,277 @@ TEST_CASE("[Modules][GDScript] Loading keeps ResourceCache and GDScriptCache in 
 	CHECK(!TestGDScriptCacheAccessor::has_shallow(path));
 	CHECK(TestGDScriptCacheAccessor::has_full(path));
 }
+
+#ifdef TOOLS_ENABLED
+// A function that accesses a static variable of its script refers to that script. This reference cycle keeps the
+// script in memory, also with `@static_unload`, and a developer build aborts when the test program ends.
+// This replaces the functions, also those of the inner classes that `empty_source` declares.
+// Declare it before the instances of the script.
+struct ScriptCycleBreaker {
+	Ref<GDScript> script;
+	String empty_source = "extends RefCounted";
+
+	~ScriptCycleBreaker() {
+		script->set_source_code(empty_source);
+		script->reload(true);
+	}
+};
+
+TEST_CASE("[Modules][GDScript] Reload with live instances gives members a value of their type") {
+	GDScriptLanguage::get_singleton()->init();
+	Ref<GDScript> gdscript = memnew(GDScript);
+	const ScriptCycleBreaker cycle_breaker{ gdscript };
+	gdscript->set_source_code(R"(
+@static_unload
+extends RefCounted
+static var static_kept := 1
+static var static_changed := 1
+var kept := 1
+var changed := 1
+var int_to_float := 1
+func _init():
+	static_kept = 2
+	kept = 2
+	int_to_float = 42
+)");
+	REQUIRE_EQ(gdscript->reload(), OK);
+	Ref<RefCounted> object = memnew(RefCounted);
+	Ref<RefCounted> other = memnew(RefCounted);
+	object->set_script(gdscript);
+	other->set_script(gdscript);
+
+	gdscript->set_source_code(R"(
+@static_unload
+extends RefCounted
+static var calls := 0
+static var static_kept := 1
+static var static_changed: Array[int] = [1]
+var array: Array[Node] = []
+var dictionary: Dictionary[String, int] = {}
+var integer: int = 5
+var no_default: int
+var called: int = get_value()
+var kept := 1
+var changed: Array[int] = []
+var int_to_float: float = 1
+static func get_value() -> int:
+	calls += 1
+	return 9
+func count() -> int:
+	var result := 0
+	for collection in [array, dictionary, changed, static_changed]:
+		for i in collection:
+			result += 1
+	return result
+)");
+	REQUIRE_EQ(gdscript->reload(true), OK);
+
+	CHECK_EQ(object->call("count"), Variant(1));
+	CHECK_EQ(Array(object->get("array")).get_typed_class_name(), StringName("Node"));
+	Dictionary(object->get("dictionary"))["key"] = 1;
+	CHECK_EQ(object->call("count"), Variant(2));
+	CHECK_EQ(other->call("count"), Variant(1)); // The instances do not share a container.
+	CHECK_EQ(object->get("integer"), Variant(5));
+	CHECK_EQ(object->get("no_default"), Variant(0));
+	CHECK_EQ(object->get("called"), Variant(0)); // No initializer runs.
+	CHECK_EQ(object->get("calls"), Variant(0));
+	CHECK_EQ(object->get("kept"), Variant(2));
+	CHECK_EQ(object->get("static_kept"), Variant(2));
+	CHECK_EQ(object->get("int_to_float").get_type(), Variant::FLOAT);
+	CHECK_EQ(object->get("int_to_float"), Variant(42.0));
+}
+
+TEST_CASE("[Modules][GDScript] Reload keeps the elements of a container if they fit its new type") {
+	GDScriptLanguage::get_singleton()->init();
+	Ref<GDScript> gdscript = memnew(GDScript);
+	gdscript->set_source_code(R"(
+static var static_fits: Array = [1, 2]
+static var static_does_not_fit: Array = [1, "a"]
+var fits: Array = [1, 2]
+var does_not_fit: Array = [1, "a"]
+var dictionary: Dictionary = { "a": 1 }
+var bad_key: Dictionary[Variant, int] = { 1: 1 }
+var same_type: Array = fits
+)");
+	REQUIRE_EQ(gdscript->reload(), OK);
+	Ref<RefCounted> object = memnew(RefCounted);
+	object->set_script(gdscript);
+	const Array old_array = object->get("fits");
+
+	gdscript->set_source_code(R"(
+static var static_fits: Array[int]
+static var static_does_not_fit: Array[int] = [5]
+var fits: Array[int]
+var does_not_fit: Array[int]
+var dictionary: Dictionary[String, int]
+var bad_key: Dictionary[String, int]
+var same_type: Array
+)");
+	ErrorDetector error_detector;
+	REQUIRE_EQ(gdscript->reload(true), OK);
+	CHECK_FALSE(error_detector.has_error);
+
+	CHECK_EQ(gdscript->get("static_fits"), Variant(Array{ 1, 2 }));
+	CHECK_EQ(gdscript->get("static_does_not_fit"), Variant(Array{ 5 }));
+	CHECK_EQ(object->get("fits"), Variant(Array{ 1, 2 }));
+	CHECK_EQ(object->get("does_not_fit"), Variant(Array()));
+	for (const char *name : { "fits", "does_not_fit" }) {
+		CHECK_EQ(Array(object->get(name)).get_typed_builtin(), Variant::INT);
+	}
+	CHECK_EQ(Dictionary(object->get("dictionary")).size(), 1);
+	CHECK(Dictionary(object->get("bad_key")).is_empty());
+	for (const char *name : { "dictionary", "bad_key" }) {
+		CHECK_EQ(Dictionary(object->get(name)).get_typed_key_builtin(), Variant::STRING);
+	}
+	CHECK_EQ(Array(object->get("same_type")).id(), old_array.id());
+}
+
+TEST_CASE("[Modules][GDScript] Reload frees old values when the script is complete") {
+	GDScriptLanguage::get_singleton()->init();
+	Ref<GDScript> gdscript = memnew(GDScript);
+	const ScriptCycleBreaker cycle_breaker{ gdscript, "extends RefCounted\nclass A:\n\tpass\nclass Late:\n\tpass" };
+	const String source = R"(
+@static_unload
+extends RefCounted
+static var static_object: RefCounted = A.new()
+var object: RefCounted = A.new()
+
+class A:
+	func _notification(what):
+		if what == NOTIFICATION_PREDELETE:
+			for x in Late.list:
+				Late.sum += x
+
+class Late:
+	static var list: Array[int] = [7]
+	static var sum := 0
+
+func get_sum():
+	return Late.sum
+)";
+	gdscript->set_source_code(source);
+	REQUIRE_EQ(gdscript->reload(), OK);
+	Ref<RefCounted> object = memnew(RefCounted);
+	object->set_script(gdscript);
+
+	gdscript->set_source_code(source.replace("object: RefCounted = A.new()", "object: Node"));
+	REQUIRE_EQ(gdscript->reload(true), OK);
+	CHECK_EQ(object->call("get_sum"), Variant(14));
+}
+
+TEST_CASE("[Modules][GDScript] Reload keeps the layout of instances if the compiler rejects a version") {
+	GDScriptLanguage::get_singleton()->init();
+	Ref<GDScript> gdscript = memnew(GDScript);
+	gdscript->set_source_code("var keep := 7\nvar inner := Inner.new()\nclass Inner:\n\tvar x := 8\n");
+	REQUIRE_EQ(gdscript->reload(), OK);
+	Ref<RefCounted> object = memnew(RefCounted);
+	object->set_script(gdscript);
+
+	const String moved = R"(
+var list: Array[int] = []
+var keep := 7
+var inner := Inner.new()
+class Inner:
+	var list: Array[int] = []
+	var x := 8
+	func test():
+		return [list.size(), x]
+func test():
+	return [list.size(), keep, inner.test()]
+)";
+	// Only the compiler rejects this setter.
+	gdscript->set_source_code(moved + "var p: int:\n\tset(v):\n\t\tself.p = v\n");
+	ERR_PRINT_OFF;
+	const Error error = gdscript->reload(true);
+	ERR_PRINT_ON;
+	REQUIRE_EQ(error, ERR_COMPILATION_FAILED);
+	CHECK_EQ(object->get("keep"), Variant(7));
+
+	gdscript->set_source_code(moved);
+	REQUIRE_EQ(gdscript->reload(true), OK);
+	CHECK_EQ(object->call("test"), Variant(Array{ 0, 7, Array{ 0, 8 } }));
+}
+
+TEST_CASE("[Modules][GDScript] Reload frees old values when derived scripts are complete too") {
+	GDScriptLanguage::get_singleton()->init();
+	const String base_path = TestUtils::get_temp_path("gdscript_reload_base.gd");
+	const String derived_path = TestUtils::get_temp_path("gdscript_reload_derived.gd");
+	const auto write = [](const String &p_path, const String &p_source) {
+		Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(p_source);
+	};
+	const String functions = R"(
+static var sum := 0
+
+func _notification(what):
+	if what == NOTIFICATION_PREDELETE:
+		for x in list:
+			sum += x
+
+static func get_sum():
+	return sum
+)";
+	write(base_path, "@static_unload\nextends RefCounted\nvar partner: RefCounted\nvar list: Array[int] = [3]\n" + functions);
+	write(derived_path, "extends \"" + base_path + "\"\nvar own := 7\n");
+	Ref<GDScript> derived = ResourceLoader::load(derived_path);
+	REQUIRE(derived.is_valid());
+	Ref<GDScript> base = derived->get_base_script();
+	REQUIRE(base.is_valid());
+	const ScriptCycleBreaker cycle_breaker{ base };
+
+	Ref<RefCounted> object = memnew(RefCounted);
+	object->set_script(base);
+	{
+		Ref<RefCounted> last = memnew(RefCounted);
+		last->set_script(derived);
+		object->set("partner", last);
+	}
+
+	// The base script is reloaded first. Its new code would read `own` as `list` if the object were freed then.
+	write(base_path, "@static_unload\nextends RefCounted\nvar new_1 := 1\nvar new_2 := 2\nvar list: Array[int] = [3]\n" + functions);
+	GDScriptLanguage::get_singleton()->reload_tool_script(base);
+	CHECK_EQ(object->get("new_2"), Variant(2));
+	CHECK_EQ(object->call("get_sum"), Variant(3));
+}
+
+TEST_CASE("[Modules][GDScript] Reload includes derived scripts if other scripts are loaded") {
+	GDScriptLanguage::get_singleton()->init();
+	const String base_path = TestUtils::get_temp_path("gdscript_reload_order_base.gd");
+	const String derived_path = TestUtils::get_temp_path("gdscript_reload_order_derived.gd");
+	const auto write = [](const String &p_path, const String &p_source) {
+		Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(p_source);
+	};
+	Vector<Ref<GDScript>> other_scripts;
+	const auto add_other_scripts = [&other_scripts]() {
+		for (int i = 0; i < 20; i++) {
+			Ref<GDScript> script;
+			script.instantiate();
+			script->set_path_cache(vformat("res://gdscript_reload_order_%d.gd", other_scripts.size()));
+			other_scripts.push_back(script);
+		}
+	};
+
+	write(base_path, "extends RefCounted\nvar keep := 7\n");
+	write(derived_path, "extends \"" + base_path + "\"\nvar own := 8\n");
+	Ref<GDScript> base = ResourceLoader::load(base_path);
+	REQUIRE(base.is_valid());
+	add_other_scripts();
+	Ref<GDScript> derived = ResourceLoader::load(derived_path);
+	REQUIRE(derived.is_valid());
+	add_other_scripts();
+	Ref<RefCounted> object = memnew(RefCounted);
+	object->set_script(derived);
+
+	write(base_path, "extends RefCounted\nvar added := 5\nvar keep := 7\nfunc test():\n\treturn [added, keep]\n");
+	GDScriptLanguage::get_singleton()->reload_scripts({ base });
+	REQUIRE_EQ(object->get("added"), Variant(5));
+	CHECK_EQ(object->call("test"), Variant(Array{ 5, 7 }));
+	CHECK_EQ(object->get("own"), Variant(8));
+}
+#endif // TOOLS_ENABLED
 
 TEST_CASE("[Modules][GDScript] Validate built-in API") {
 	GDScriptLanguage *lang = GDScriptLanguage::get_singleton();
