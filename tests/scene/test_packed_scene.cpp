@@ -484,111 +484,9 @@ static Chain build_chain(const String &p_prefix) {
 
 using namespace StaleBaseState;
 
-// Case 1. The four nesting shapes. Only the two chained ones should be affected.
-//
-// Every shape asserts twice: on what pack() stored, and on the value the node actually
-// has after the saved scene is read back from disk. The second assertion survives a fix
-// that changes only how the same result is written down. It is also the end-to-end
-// result a user sees.
-TEST_CASE("[PackedScene][Editor] Stale base state: nesting matrix") {
-	SUBCASE("outer inherits base") {
-		Ref<PackedScene> base_ps = make_base(TestUtils::get_temp_path("stale_shapes_inh_base.tscn"));
-		Node *outer = make_inherited(base_ps);
-		outer->set_name("Outer");
-
-		// Control: nothing is stored before the base is saved.
-		CHECK_EQ(stored_properties(pack_scene(outer)->get_state(), "Outer"), "");
-
-		edit_and_save_base(base_ps, BASE_AFTER);
-
-		CHECK_EQ(stored_properties(pack_scene(outer)->get_state(), "Outer"), "");
-
-		Node *reloaded = round_trip(outer, TestUtils::get_temp_path("stale_shapes_inh_outer.tscn"));
-		REQUIRE(reloaded != nullptr);
-		CHECK_EQ(position_at(reloaded, NodePath(".")), BASE_AFTER);
-
-		memdelete(reloaded);
-		memdelete(outer);
-	}
-
-	SUBCASE("outer instances a scene that inherits base") {
-		Chain chain = build_chain("stale_shapes_ii");
-
-		// Control: nothing is stored before the base is saved.
-		CHECK_EQ(stored_properties(pack_scene(chain.outer)->get_state(), "Middle"), "");
-
-		edit_and_save_base(chain.base, BASE_AFTER);
-
-		CHECK_EQ(stored_properties(pack_scene(chain.outer)->get_state(), "Middle"), "");
-
-		Node *reloaded = round_trip(chain.outer, TestUtils::get_temp_path("stale_shapes_ii_outer.tscn"));
-		REQUIRE(reloaded != nullptr);
-		CHECK_EQ(position_at(reloaded, NodePath("Middle")), BASE_AFTER);
-
-		memdelete(reloaded);
-		memdelete(chain.outer);
-	}
-
-	SUBCASE("outer instances a scene that instances base") {
-		Ref<PackedScene> base_ps = make_base(TestUtils::get_temp_path("stale_shapes_iins_base.tscn"));
-		Node *middle = memnew(Node);
-		middle->set_name("Middle");
-		Node *base_instance = make_instance(base_ps);
-		middle->add_child(base_instance);
-		base_instance->set_owner(middle);
-		Ref<PackedScene> middle_ps = save_and_load(middle, TestUtils::get_temp_path("stale_shapes_iins_middle.tscn"));
-		memdelete(middle);
-
-		Node *outer = memnew(Node);
-		outer->set_name("Outer");
-		Node *middle_instance = make_instance(middle_ps);
-		outer->add_child(middle_instance);
-		middle_instance->set_owner(outer);
-
-		// The base node belongs to the middle scene, so the outer scene stores no
-		// entry for it at all.
-		CHECK_EQ(find_node(pack_scene(outer)->get_state(), "Base"), -1);
-
-		edit_and_save_base(base_ps, BASE_AFTER);
-
-		CHECK_EQ(find_node(pack_scene(outer)->get_state(), "Base"), -1);
-
-		Node *reloaded = round_trip(outer, TestUtils::get_temp_path("stale_shapes_iins_outer.tscn"));
-		REQUIRE(reloaded != nullptr);
-		CHECK_EQ(position_at(reloaded, NodePath("Middle/Base")), BASE_AFTER);
-
-		memdelete(reloaded);
-		memdelete(outer);
-	}
-
-	SUBCASE("outer inherits a scene that inherits base") {
-		Ref<PackedScene> base_ps = make_base(TestUtils::get_temp_path("stale_shapes_iinh_base.tscn"));
-		Node *middle = make_inherited(base_ps);
-		middle->set_name("Middle");
-		Ref<PackedScene> middle_ps = save_and_load(middle, TestUtils::get_temp_path("stale_shapes_iinh_middle.tscn"));
-		memdelete(middle);
-
-		Node *outer = make_inherited(middle_ps);
-		outer->set_name("Outer");
-
-		// Control: nothing is stored before the base is saved.
-		CHECK_EQ(stored_properties(pack_scene(outer)->get_state(), "Outer"), "");
-
-		edit_and_save_base(base_ps, BASE_AFTER);
-
-		CHECK_EQ(stored_properties(pack_scene(outer)->get_state(), "Outer"), "");
-
-		Node *reloaded = round_trip(outer, TestUtils::get_temp_path("stale_shapes_iinh_outer.tscn"));
-		REQUIRE(reloaded != nullptr);
-		CHECK_EQ(position_at(reloaded, NodePath(".")), BASE_AFTER);
-
-		memdelete(reloaded);
-		memdelete(outer);
-	}
-}
-
-// Case 2. The counterweight to case 1. A fix that always answers "same" would make
-// case 1 pass and silently drop real overrides. This case fails if that happens.
+// The counterweight to the repeated base saves below. A fix that always answers "same"
+// would make those pass and silently drop real overrides. This case fails if that
+// happens.
 TEST_CASE("[PackedScene][Editor] Stale base state: overrides remain intact") {
 	SUBCASE("override set on the outer scene is kept") {
 		Chain chain = build_chain("stale_override_outer");
@@ -653,7 +551,7 @@ TEST_CASE("[PackedScene][Editor] Stale base state: overrides remain intact") {
 	}
 }
 
-// Case 3. get_base_scene_state() is not only used for properties. Pinning it also
+// get_base_scene_state() is not only used for properties. Pinning it also
 // changes groups, connections and the node set, so those need their own subcases. The
 // node subcases are where a wrong answer costs a node rather than a value.
 TEST_CASE("[PackedScene][Editor] Stale base state: non-property scene state") {
@@ -826,8 +724,8 @@ TEST_CASE("[PackedScene][Editor] Stale base state: non-property scene state") {
 	}
 }
 
-// Case 4. Depth and repetition. The node remap walks the whole chain. Saving the base
-// twice decides which old value a referencing scene then sees.
+// The node remap walks the whole chain, and a state carries its base snapshot through
+// a copy and releases it when it is cleared.
 TEST_CASE("[PackedScene][Editor] Stale base state: lifecycle and depth") {
 	SUBCASE("three levels of inheritance") {
 		Ref<PackedScene> base_ps = make_base(TestUtils::get_temp_path("stale_deep_base.tscn"));
@@ -859,25 +757,6 @@ TEST_CASE("[PackedScene][Editor] Stale base state: lifecycle and depth") {
 		memdelete(outer);
 		REQUIRE(reloaded != nullptr);
 		CHECK_EQ(position_at(reloaded, NodePath("MidB")), BASE_AFTER);
-
-		memdelete(reloaded);
-	}
-
-	SUBCASE("base saved twice") {
-		Chain chain = build_chain("stale_twice");
-
-		// Control: nothing is stored before the base is saved.
-		CHECK_EQ(stored_properties(pack_scene(chain.outer)->get_state(), "Middle"), "");
-
-		edit_and_save_base(chain.base, BASE_AFTER);
-		edit_and_save_base(chain.base, Vector2(300, 0));
-
-		CHECK_EQ(stored_properties(pack_scene(chain.outer)->get_state(), "Middle"), "");
-
-		Node *reloaded = round_trip(chain.outer, TestUtils::get_temp_path("stale_twice_outer.tscn"));
-		memdelete(chain.outer);
-		REQUIRE(reloaded != nullptr);
-		CHECK_EQ(position_at(reloaded, NodePath("Middle")), Vector2(300, 0));
 
 		memdelete(reloaded);
 	}
@@ -926,10 +805,10 @@ TEST_CASE("[PackedScene][Editor] Stale base state: lifecycle and depth") {
 	}
 }
 
-// Case 5. Repetition over time. Case 4 saves the base twice and looks once. A fix can
-// pass that and still work only for the first save -- for instance one that unlinks the
-// base when the scene is opened, and so has nothing left to unlink the next time round.
-// Every round here asserts, so the round that stops following is named.
+// The four nesting shapes, over several saves of the base. Only the two chained ones
+// should be affected. A fix can work only for the first save -- for instance one that
+// unlinks the base when the scene is opened, and so has nothing left to unlink the next
+// time round. Every round here asserts, so the round that stops following is named.
 
 // The base moves to a new place in each round. The values only have to differ from
 // each other and from BASE_BEFORE.
@@ -937,21 +816,30 @@ static const Vector2 SAVE_ROUNDS[] = { Vector2(200, 0), Vector2(300, 0), Vector2
 
 // Saves the base repeatedly with p_outer open the whole time, and after every save
 // asserts the two things the user sees: the outer scene stores no override of its own,
-// and the value it writes to disk is the one the base now has.
+// and the value it writes to disk is the one the base now has. The second assertion
+// survives a fix that changes only how the same result is written down.
 //
 // Pass an empty p_stored_node for a shape where the node belongs to a scene further
 // down and the outer scene holds no entry for it at all.
 static void check_repeated_saves(const Ref<PackedScene> &p_base, Node *p_outer, const String &p_prefix, const String &p_stored_node, const NodePath &p_value_path) {
-	for (int round = 0; round < 3; round++) {
-		INFO(vformat("save round %d", round));
-		edit_and_save_base(p_base, SAVE_ROUNDS[round]);
-
+	const auto check_nothing_stored = [&]() {
 		Ref<SceneState> state = pack_scene(p_outer)->get_state();
 		if (p_stored_node.is_empty()) {
 			CHECK_EQ(find_node(state, "Base"), -1);
 		} else {
 			CHECK_EQ(stored_properties(state, p_stored_node), "");
 		}
+	};
+
+	{
+		INFO("control, before the base is saved");
+		check_nothing_stored();
+	}
+
+	for (int round = 0; round < 3; round++) {
+		INFO(vformat("save round %d", round));
+		edit_and_save_base(p_base, SAVE_ROUNDS[round]);
+		check_nothing_stored();
 
 		Node *reloaded = round_trip(p_outer, TestUtils::get_temp_path(p_prefix + "_outer.tscn"));
 		REQUIRE(reloaded != nullptr);
