@@ -650,6 +650,25 @@ TEST_CASE("[Resource] Edited state after loading a text resource") {
 }
 #endif // TOOLS_ENABLED
 
+TEST_CASE("[Resource] Taking over a path with a resource that was loaded without the cache") {
+	Ref<Resource> resource = memnew(Resource);
+	resource->set_meta("child", memnew(Resource));
+	const String path = TestUtils::get_temp_path("take_over.tres");
+	REQUIRE(ResourceSaver::save(resource, path) == OK);
+
+	Ref<Resource> cached = ResourceLoader::load(path)->get_meta("child");
+	Ref<Resource> uncached = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE)->get_meta("child");
+	const String child_path = cached->get_path();
+	REQUIRE(ResourceCache::get_ref(child_path) == cached);
+	REQUIRE(uncached != cached);
+	REQUIRE(uncached->get_path() == child_path);
+
+	uncached->set_path(child_path, true);
+	CHECK(ResourceCache::get_ref(child_path) == uncached);
+	CHECK(uncached->get_path() == child_path);
+	CHECK(cached->get_path().is_empty());
+}
+
 // The getter of this resource saves another resource, as a script getter can do.
 class NestedSaveResource : public Resource {
 	GDCLASS(NestedSaveResource, Resource);

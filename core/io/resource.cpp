@@ -77,18 +77,19 @@ void Resource::_resource_path_changed() {
 }
 
 void Resource::set_path(const String &p_path, bool p_take_over) {
-	if (path_cache == p_path) {
-		return;
-	}
-
 	if (p_path.is_empty()) {
 		p_take_over = false; // Can't take over an empty path
+	}
+
+	// A resource loaded with `CACHE_MODE_IGNORE` has a path, but it is not in the cache.
+	if (path_cache == p_path && (!p_take_over || ResourceCache::get_ref(p_path) == this)) {
+		return;
 	}
 
 	{
 		MutexLock lock(ResourceCache::lock);
 
-		if (!path_cache.is_empty()) {
+		if (!path_cache.is_empty() && path_cache != p_path) {
 			ResourceCache::resources.erase(path_cache);
 		}
 
