@@ -960,7 +960,7 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 			}
 		}
 
-		light_instance->last_pass = RSG::rasterizer->get_frame_number();
+		light_instance->last_pass = RendererSceneRenderRD::get_singleton()->get_scene_pass();
 	}
 
 	if (omni_light_count) {
@@ -2020,7 +2020,7 @@ void LightStorage::update_reflection_probe_buffer(RenderDataRD *p_render_data, c
 	for (uint32_t i = 0; i < reflection_count; i++) {
 		ReflectionProbeInstance *rpi = reflection_sort[i].probe_instance;
 
-		rpi->last_pass = RSG::rasterizer->get_frame_number();
+		rpi->last_pass = RendererSceneRenderRD::get_singleton()->get_scene_pass();
 
 		if (using_forward_ids) {
 			forward_id_storage->map_forward_id(FORWARD_ID_TYPE_REFLECTION_PROBE, rpi->forward_id, i, rpi->last_pass);
