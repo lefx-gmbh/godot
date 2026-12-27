@@ -75,7 +75,8 @@ All six show the scene, with no error in the console.
 
 - The path length at which the old build fails depends on the version and the options. The 111 characters above apply to `master` with the release template and `threads=no`.
 - The fix is only for the link of the web platform. Other tools can have their own limits for long paths. On our computer, long paths are on in Windows (`LongPathsEnabled`) and in Git (`core.longpaths`).
-- Not tested: a build on Linux or macOS with this fix, `use_closure_compiler=yes`, debug templates, and paths longer than 175 characters.
+- On Linux, the release templates of all three branches build with this fix, with and without threads. We did not test long paths there.
+- Not tested: a web build on macOS with this fix, `use_closure_compiler=yes`, debug templates, and paths longer than 175 characters.
 
 ## Workaround without this fix
 
