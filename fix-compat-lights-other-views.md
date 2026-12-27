@@ -67,8 +67,7 @@ We also ran three of the tests as a web export in Chrome (WebGL 2), with the exp
 
 ## Limits
 
-- **The Mobile renderer has the same fault for lights, and this fix does not change it.** We ran three of the tests there on `fixes/master`, and all three fail. If your project uses Mobile, the issues #105971, #116317 and #123771 are not solved for you.
-- **Decals in Compatibility have the same fault, and this fix does not change it.** A decal that only one view sees can change the picture of another view. We saw this on `fixes/master`. Godot 4.7 has no decals in Compatibility.
+- **This fix is only for lights in the Compatibility renderer.** The Mobile renderer had the same fault for lights, decals and reflection probes, and Compatibility had it for decals. Another fix removes it, also for the issues #105971, #116317 and #123771 in Mobile: [Several views in one frame do not mix up lights, decals and probes (Mobile), or decals (Compatibility)](fix-mobile-and-decals-other-views.md). `fixes/master`, `fixes/4.8` and `fixes/4.7` have both. On `fix/compat-lights-other-views` alone, the fault is still there.
 - A light can get no shadow in a view, for example because there is no place in the atlas. It now shines without a shadow there. Before, the mesh was missing.
 - Not tested: other platforms than Windows, apart from the web test above, and XR.
 
