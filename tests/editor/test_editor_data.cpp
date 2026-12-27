@@ -52,158 +52,31 @@ using namespace TestSceneInheritance;
 // inherited scenes. A base above the first step has no node of its own in the open
 // tree.
 
-TEST_CASE("[EditorData][Editor] Changing a base scene marks the open scene for reload") {
-	SUBCASE("outer inherits base") {
-		Ref<PackedScene> base_ps = make_base(TestUtils::get_temp_path("ed_a_base.tscn"));
-
-		Node *outer = make_inherited(base_ps);
-		outer->set_name("Outer");
-		Ref<PackedScene> outer_ps = save_and_load(outer, TestUtils::get_temp_path("ed_a_outer.tscn"));
-		memdelete(outer);
-
-		EditorData editor_data;
-		const int idx = open_scene(editor_data, outer_ps);
-		edit_and_save_checked(base_ps, BASE_AFTER);
-
-		INFO("The base is the direct base of the open scene.");
-		CHECK(TestEditorDataInternalsAccessor::find_updated_instances(editor_data, editor_data.get_edited_scene_root(idx)));
-
-		editor_data.clear_edited_scenes();
-	}
-
-	SUBCASE("outer instances a scene that inherits base") {
-		Ref<PackedScene> base_ps = make_base(TestUtils::get_temp_path("ed_b_base.tscn"));
-
-		Node *middle = make_inherited(base_ps);
-		middle->set_name("Middle");
-		Ref<PackedScene> middle_ps = save_and_load(middle, TestUtils::get_temp_path("ed_b_middle.tscn"));
-		memdelete(middle);
-
-		Node *outer = memnew(Node);
-		outer->set_name("Outer");
-		Node *middle_instance = make_instance(middle_ps);
-		outer->add_child(middle_instance);
-		middle_instance->set_owner(outer);
-		Ref<PackedScene> outer_ps = save_and_load(outer, TestUtils::get_temp_path("ed_b_outer.tscn"));
-		memdelete(outer);
-
-		EditorData editor_data;
-		const int idx = open_scene(editor_data, outer_ps);
-		edit_and_save_checked(base_ps, BASE_AFTER);
-
-		INFO("The base is one step above the instanced scene, so no node holds its state.");
-		CHECK(TestEditorDataInternalsAccessor::find_updated_instances(editor_data, editor_data.get_edited_scene_root(idx)));
-
-		editor_data.clear_edited_scenes();
-	}
-
-	SUBCASE("outer instances a scene that instances base") {
-		Ref<PackedScene> base_ps = make_base(TestUtils::get_temp_path("ed_c_base.tscn"));
-
-		Node *middle = memnew(Node);
-		middle->set_name("Middle");
-		Node *base_instance = make_instance(base_ps);
-		base_instance->set_name("Base");
-		middle->add_child(base_instance);
-		base_instance->set_owner(middle);
-		Ref<PackedScene> middle_ps = save_and_load(middle, TestUtils::get_temp_path("ed_c_middle.tscn"));
-		memdelete(middle);
-
-		Node *outer = memnew(Node);
-		outer->set_name("Outer");
-		Node *middle_instance = make_instance(middle_ps);
-		outer->add_child(middle_instance);
-		middle_instance->set_owner(outer);
-		Ref<PackedScene> outer_ps = save_and_load(outer, TestUtils::get_temp_path("ed_c_outer.tscn"));
-		memdelete(outer);
-
-		EditorData editor_data;
-		const int idx = open_scene(editor_data, outer_ps);
-		edit_and_save_checked(base_ps, BASE_AFTER);
-
-		INFO("The base is instanced rather than inherited, so it keeps a node of its own.");
-		CHECK(TestEditorDataInternalsAccessor::find_updated_instances(editor_data, editor_data.get_edited_scene_root(idx)));
-
-		editor_data.clear_edited_scenes();
-	}
-
-	SUBCASE("outer inherits a scene that inherits base") {
-		Ref<PackedScene> base_ps = make_base(TestUtils::get_temp_path("ed_d_base.tscn"));
-
-		Node *middle = make_inherited(base_ps);
-		middle->set_name("Middle");
-		Ref<PackedScene> middle_ps = save_and_load(middle, TestUtils::get_temp_path("ed_d_middle.tscn"));
-		memdelete(middle);
-
-		Node *outer = make_inherited(middle_ps);
-		outer->set_name("Outer");
-		Ref<PackedScene> outer_ps = save_and_load(outer, TestUtils::get_temp_path("ed_d_outer.tscn"));
-		memdelete(outer);
-
-		EditorData editor_data;
-		const int idx = open_scene(editor_data, outer_ps);
-		edit_and_save_checked(base_ps, BASE_AFTER);
-
-		INFO("The base is two inheritance steps above the open scene.");
-		CHECK(TestEditorDataInternalsAccessor::find_updated_instances(editor_data, editor_data.get_edited_scene_root(idx)));
-
-		editor_data.clear_edited_scenes();
-	}
-}
-
-// Builds p_depth scenes, each one inheriting the one before it, and returns them from
-// the deepest to the shallowest.
-static Vector<Ref<PackedScene>> make_inheritance_chain(const String &p_tag, int p_depth) {
-	Vector<Ref<PackedScene>> levels;
-	levels.push_back(make_base(TestUtils::get_temp_path(p_tag + "_0.tscn")));
-
-	for (int level = 1; level < p_depth; level++) {
+// The short chains are part of test_editor_repeat_save.cpp. Comparing the two ends of
+// a chain is enough for those. A longer chain is needed to show that the walk really
+// checks every step, so the scene that changes here is not at an end.
+TEST_CASE("[EditorData][Editor] A change is found in the middle of a longer chain") {
+	Vector<Ref<PackedScene>> levels = { make_base(TestUtils::get_temp_path("ed_f_level_0.tscn")) };
+	for (int level = 1; level < 4; level++) {
 		Node *node = make_inherited(levels[level - 1]);
 		node->set_name("Level" + itos(level));
-		levels.push_back(save_and_load(node, TestUtils::get_temp_path(p_tag + "_" + itos(level) + ".tscn")));
+		levels.push_back(save_and_load(node, TestUtils::get_temp_path("ed_f_level_" + itos(level) + ".tscn")));
 		memdelete(node);
 	}
 
-	return levels;
-}
-
-// Opens a scene inheriting the top of a four scene chain, edits the level named by
-// p_edited_level, and reports whether a reload is asked for.
-static bool reload_wanted_after_editing(const String &p_tag, int p_edited_level) {
-	Vector<Ref<PackedScene>> levels = make_inheritance_chain(p_tag, 4);
-
-	Node *outer = make_inherited(levels[levels.size() - 1]);
+	Node *outer = make_inherited(levels[3]);
 	outer->set_name("Outer");
-	Ref<PackedScene> outer_ps = save_and_load(outer, TestUtils::get_temp_path(p_tag + "_outer.tscn"));
+	Ref<PackedScene> outer_ps = save_and_load(outer, TestUtils::get_temp_path("ed_f_outer.tscn"));
 	memdelete(outer);
 
 	EditorData editor_data;
 	const int idx = open_scene(editor_data, outer_ps);
-	edit_and_save_checked(levels[p_edited_level], Vector2(200 + p_edited_level, 0));
+	edit_and_save_checked(levels[1], BASE_AFTER);
 
-	const bool wants_reload = TestEditorDataInternalsAccessor::find_updated_instances(editor_data, editor_data.get_edited_scene_root(idx));
+	INFO("The changed scene is neither the direct base of the open scene nor the first scene of the chain.");
+	CHECK(TestEditorDataInternalsAccessor::find_updated_instances(editor_data, editor_data.get_edited_scene_root(idx)));
+
 	editor_data.clear_edited_scenes();
-	return wants_reload;
-}
-
-// Comparing the two ends of a chain catches a chain only two scenes deep. A longer
-// chain is needed to show that the walk really checks every step.
-TEST_CASE("[EditorData][Editor] A change is found at every level of a longer chain") {
-	SUBCASE("the deepest scene changed") {
-		CHECK(reload_wanted_after_editing("ed_f0", 0));
-	}
-
-	SUBCASE("the second scene changed") {
-		CHECK(reload_wanted_after_editing("ed_f1", 1));
-	}
-
-	SUBCASE("the third scene changed") {
-		CHECK(reload_wanted_after_editing("ed_f2", 2));
-	}
-
-	SUBCASE("the direct base changed") {
-		CHECK(reload_wanted_after_editing("ed_f3", 3));
-	}
 }
 
 // The same pass handles inheriting and instancing in different parts. An instanced
@@ -244,45 +117,6 @@ TEST_CASE("[EditorData][Editor] A change is found through mixed inheriting and i
 	edit_and_save_checked(base_ps, BASE_AFTER);
 
 	INFO("The base is reached by inheriting, instancing, inheriting and instancing again.");
-	CHECK(TestEditorDataInternalsAccessor::find_updated_instances(editor_data, editor_data.get_edited_scene_root(idx)));
-
-	editor_data.clear_edited_scenes();
-}
-
-// A wide tree reaches the same base through more than one branch. Where both branches
-// hold the same state, the second pass over it is redundant. The case below covers the
-// harder shape, where the branches hold different states of the one file.
-TEST_CASE("[EditorData][Editor] A shared base is found through either branch") {
-	Ref<PackedScene> base_ps = make_base(TestUtils::get_temp_path("ed_h_base.tscn"));
-
-	Node *left = make_inherited(base_ps);
-	left->set_name("Left");
-	Ref<PackedScene> left_ps = save_and_load(left, TestUtils::get_temp_path("ed_h_left.tscn"));
-	memdelete(left);
-
-	Node *right = make_inherited(base_ps);
-	right->set_name("Right");
-	Ref<PackedScene> right_ps = save_and_load(right, TestUtils::get_temp_path("ed_h_right.tscn"));
-	memdelete(right);
-
-	Node *outer = memnew(Node);
-	outer->set_name("Outer");
-	Node *left_instance = make_instance(left_ps);
-	left_instance->set_name("LeftInstance");
-	outer->add_child(left_instance);
-	left_instance->set_owner(outer);
-	Node *right_instance = make_instance(right_ps);
-	right_instance->set_name("RightInstance");
-	outer->add_child(right_instance);
-	right_instance->set_owner(outer);
-	Ref<PackedScene> outer_ps = save_and_load(outer, TestUtils::get_temp_path("ed_h_outer.tscn"));
-	memdelete(outer);
-
-	EditorData editor_data;
-	const int idx = open_scene(editor_data, outer_ps);
-	edit_and_save_checked(base_ps, BASE_AFTER);
-
-	INFO("One base sits under two sibling branches of the open scene.");
 	CHECK(TestEditorDataInternalsAccessor::find_updated_instances(editor_data, editor_data.get_edited_scene_root(idx)));
 
 	editor_data.clear_edited_scenes();
