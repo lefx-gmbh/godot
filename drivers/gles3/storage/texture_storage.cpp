@@ -3134,7 +3134,7 @@ void TextureStorage::update_decal_buffer(const PagedArray<RID> &p_decals, const 
 		DecalInstance *decal_instance = decal_sort[i].decal_instance;
 		Decal *decal = decal_sort[i].decal;
 
-		map_decal_id(decal_instance->decal_id, i, RSG::rasterizer->get_frame_number());
+		map_decal_id(decal_instance->decal_id, i, RasterizerSceneGLES3::get_singleton()->get_scene_pass());
 
 		decal_instance->cull_mask = decal->cull_mask;
 
