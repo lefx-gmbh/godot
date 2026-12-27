@@ -630,6 +630,28 @@ TEST_CASE("[Resource] Breaking circular references on save") {
 	resource_c->remove_meta("next");
 }
 
+#ifdef TOOLS_ENABLED
+TEST_CASE("[Resource] Edited state after loading a text resource") {
+	Ref<Resource> resource = memnew(Resource);
+	Ref<Resource> child = memnew(Resource);
+	child->set_name("Saved");
+	resource->set_meta("child", child);
+	const String path = TestUtils::get_temp_path("edited.tres");
+	REQUIRE(ResourceSaver::save(resource, path) == OK);
+
+	resource = ResourceLoader::load(path);
+	child = resource->get_meta("child");
+	CHECK_FALSE(resource->is_edited());
+	CHECK_FALSE_MESSAGE(child->is_edited(), "Loading must not mark a sub-resource as edited.");
+
+	child->set("resource_name", "Unsaved");
+	resource.unref();
+	resource = ResourceLoader::load(path);
+	REQUIRE(resource->get_meta("child") == child);
+	CHECK_MESSAGE(child->is_edited(), "A load that reuses a cached sub-resource must keep its unsaved edit.");
+}
+#endif // TOOLS_ENABLED
+
 // The getter of this resource saves another resource, as a script getter can do.
 class NestedSaveResource : public Resource {
 	GDCLASS(NestedSaveResource, Resource);
