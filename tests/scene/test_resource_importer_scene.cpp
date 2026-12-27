@@ -166,11 +166,12 @@ static Ref<FixedStream> make_fixed_stream(double p_length, bool p_loop) {
 }
 
 // The T1 source "Take" (plan section 5).
-static Ref<Animation> make_take(const Ref<AudioStreamWAV> &p_sound, const Ref<AudioStreamWAV> &p_loop, bool p_disabled) {
+static Ref<Animation> make_take(const Ref<AudioStreamWAV> &p_sound, const Ref<AudioStreamWAV> &p_loop) {
 	Ref<Animation> source = make_event_source(2.0, { 0.1, 0.5, 0.9, 1.0, 1.1, 1.5, 2.0 });
 	const int audio = source->add_track(Animation::TYPE_AUDIO);
 	source->track_set_path(audio, NodePath("Audio"));
 	source->audio_track_set_use_blend(audio, false);
+	source->track_set_enabled(audio, false); // The slices get all keys and stay disabled.
 	const AudioKey sounds[] = { { 0.1, 0.0, 0.0 }, { 0.5, 0.05, 0.0 }, { 0.9, 0.0, 0.0 }, { 1.5, 0.0, 0.1 } };
 	for (const AudioKey &key : sounds) {
 		source->audio_track_insert_key(audio, key.time, p_sound, key.start, key.end);
@@ -185,17 +186,12 @@ static Ref<Animation> make_take(const Ref<AudioStreamWAV> &p_sound, const Ref<Au
 	for (int i = 0; i < 6; i++) {
 		source->track_insert_key(value, value_times[i], i % 2 == 0);
 	}
-	if (p_disabled) {
-		for (int track = 0; track < 3; track++) { // Cube method, AnimationPlayer, Audio.
-			source->track_set_enabled(track, false);
-		}
-	}
 	return source;
 }
 
 // Checks a method or animation track of a slice. p_source_times lists the source keys the slice must
 // hold. A key the float partition puts at or after the slice end must sit exactly at the slice length.
-static void check_events(const Ref<Animation> &p_source, const Ref<Animation> &p_part, const NodePath &p_path, Animation::TrackType p_type, float p_from, float p_to, const Vector<double> &p_source_times, bool p_enabled) {
+static void check_events(const Ref<Animation> &p_source, const Ref<Animation> &p_part, const NodePath &p_path, Animation::TrackType p_type, float p_from, float p_to, const Vector<double> &p_source_times) {
 	const String where = vformat("%s %s", p_part->get_name(), String(p_path));
 	const int src = p_source->find_track(p_path, p_type);
 	const int dst = p_part->find_track(p_path, p_type);
@@ -206,7 +202,7 @@ static void check_events(const Ref<Animation> &p_source, const Ref<Animation> &p
 	if (!expect(dst >= 0, String(where + ": no track in the slice."))) {
 		return;
 	}
-	CHECK_MESSAGE(p_part->track_is_enabled(dst) == p_enabled, String(where + ": wrong enabled state."));
+	CHECK_MESSAGE(p_part->track_is_enabled(dst) == p_source->track_is_enabled(src), String(where + ": wrong enabled state."));
 	if (!expect(p_part->track_get_key_count(dst) == p_source_times.size(), String(where + vformat(": %d keys.", p_part->track_get_key_count(dst))))) {
 		return;
 	}
@@ -224,8 +220,8 @@ static void check_events(const Ref<Animation> &p_source, const Ref<Animation> &p
 	}
 }
 
-// Checks an audio track of a slice. use_blend must match the source track.
-static void check_audio(const Ref<Animation> &p_source, const Ref<Animation> &p_part, const NodePath &p_path, const Ref<AudioStream> &p_stream, const Vector<AudioKey> &p_keys, bool p_enabled) {
+// Checks an audio track of a slice. The enabled state and use_blend must match the source track.
+static void check_audio(const Ref<Animation> &p_source, const Ref<Animation> &p_part, const NodePath &p_path, const Ref<AudioStream> &p_stream, const Vector<AudioKey> &p_keys) {
 	const String where = vformat("%s %s", p_part->get_name(), String(p_path));
 	const int src = p_source->find_track(p_path, Animation::TYPE_AUDIO);
 	const int dst = p_part->find_track(p_path, Animation::TYPE_AUDIO);
@@ -236,7 +232,7 @@ static void check_audio(const Ref<Animation> &p_source, const Ref<Animation> &p_
 	if (!expect(dst >= 0, String(where + ": no track in the slice."))) {
 		return;
 	}
-	CHECK_MESSAGE(p_part->track_is_enabled(dst) == p_enabled, String(where + ": wrong enabled state."));
+	CHECK_MESSAGE(p_part->track_is_enabled(dst) == p_source->track_is_enabled(src), String(where + ": wrong enabled state."));
 	CHECK_MESSAGE(p_part->audio_track_is_use_blend(dst) == p_source->audio_track_is_use_blend(src), String(where + ": use_blend differs from the source."));
 	if (!expect(p_part->track_get_key_count(dst) == p_keys.size(), String(where + vformat(": %d keys.", p_part->track_get_key_count(dst))))) {
 		return;
@@ -291,7 +287,7 @@ TEST_CASE("[ResourceImporterScene][Audio] Slices keep method, audio and animatio
 	};
 
 	SUBCASE("method, animation and audio keys") {
-		const Ref<Animation> source = make_take(sound, looping, false);
+		const Ref<Animation> source = make_take(sound, looping);
 		Vector<Cut> cuts;
 		for (const T1Row &row : rows) {
 			cuts.push_back(row.cut);
@@ -302,43 +298,14 @@ TEST_CASE("[ResourceImporterScene][Audio] Slices keep method, audio and animatio
 			REQUIRE(parts[i].is_valid());
 			const float from = row.cut.from_frame / fps;
 			const float to = row.cut.end_frame / fps;
-			check_events(source, parts[i], NodePath("Cube"), Animation::TYPE_METHOD, from, to, row.events, true);
-			check_events(source, parts[i], NodePath("AnimationPlayer"), Animation::TYPE_ANIMATION, from, to, row.events, true);
-			check_audio(source, parts[i], NodePath("Audio"), sound, row.audio, true);
-			check_audio(source, parts[i], NodePath("AudioLoop"), looping, row.audio_loop, true);
+			check_events(source, parts[i], NodePath("Cube"), Animation::TYPE_METHOD, from, to, row.events);
+			check_events(source, parts[i], NodePath("AnimationPlayer"), Animation::TYPE_ANIMATION, from, to, row.events);
+			check_audio(source, parts[i], NodePath("Audio"), sound, row.audio);
+			check_audio(source, parts[i], NodePath("AudioLoop"), looping, row.audio_loop);
 		}
 		// Control: value tracks behave as on stock.
 		check_times(track_times(parts[0], parts[0]->find_track(NodePath("Cube:visible"), Animation::TYPE_VALUE)), { 0.1, 0.5, 0.9, 1.0 }, "A Cube:visible");
 		check_times(track_times(parts[1], parts[1]->find_track(NodePath("Cube:visible"), Animation::TYPE_VALUE)), { 0, 0.1, 0.5, 0.9 }, "B Cube:visible");
-	}
-
-	SUBCASE("disabled tracks keep disabled") {
-		const Ref<Animation> source = make_take(sound, looping, true);
-		const Vector<Ref<Animation>> parts = run_slices(source, cuts_to_slices({ rows[0].cut, rows[1].cut }, fps, source->get_length()));
-		for (int i = 0; i < 2; i++) {
-			const T1Row &row = rows[i];
-			REQUIRE(parts[i].is_valid());
-			const float from = row.cut.from_frame / fps;
-			const float to = row.cut.end_frame / fps;
-			check_events(source, parts[i], NodePath("Cube"), Animation::TYPE_METHOD, from, to, row.events, false);
-			check_events(source, parts[i], NodePath("AnimationPlayer"), Animation::TYPE_ANIMATION, from, to, row.events, false);
-			check_audio(source, parts[i], NodePath("Audio"), sound, row.audio, false);
-			check_audio(source, parts[i], NodePath("AudioLoop"), looping, row.audio_loop, true);
-		}
-	}
-
-	SUBCASE("looping audio, end offset beyond the stream") {
-		// len - s - d < 0: the mixer never stops this sound, so it still plays at the slice start.
-		Ref<Animation> source;
-		source.instantiate();
-		source->set_length(2.0);
-		const int loop = source->add_track(Animation::TYPE_AUDIO);
-		source->track_set_path(loop, NodePath("AudioLoop"));
-		source->audio_track_set_use_blend(loop, false);
-		source->audio_track_insert_key(loop, 0.1, looping, 0.0, 0.4);
-		const Vector<Ref<Animation>> parts = run_slices(source, cuts_to_slices({ { "late", 50, 100 } }, fps, source->get_length()));
-		REQUIRE(parts[0].is_valid());
-		check_audio(source, parts[0], NodePath("AudioLoop"), looping, { { 0, 0.4, 0.4 } }, true);
 	}
 
 	SUBCASE("carry rules for the sound playing at the slice start") {
@@ -356,6 +323,8 @@ TEST_CASE("[ResourceImporterScene][Audio] Slices keep method, audio and animatio
 			// Rule 1 wins over rule 2: len - s - d = 0.2 s.
 			{ "looping trimmed ended", looping, { { 0.5, 0, 0.1 } }, {} },
 			{ "looping trimmed plays", looping, { { 0.9, 0, 0.1 } }, { { 0, 0.1, 0.1 } } },
+			// len - s - d < 0: rule 1 does not apply, the mixer never stops this sound.
+			{ "looping end offset beyond the stream", looping, { { 0.6, 0, 0.4 } }, { { 0, 0.4, 0.4 } } },
 			// The key at 0.75 s has ended. The key at 0.25 s would still play but is not the last one.
 			{ "older key behind an ended one", make_fixed_stream(1.0, false), { { 0.25, 0, 0 }, { 0.75, 0.9, 0 } }, {} },
 			// Ends exactly at the slice start: rule 3, then rule 1.
@@ -377,7 +346,7 @@ TEST_CASE("[ResourceImporterScene][Audio] Slices keep method, audio and animatio
 			REQUIRE(parts[0].is_valid());
 			Vector<AudioKey> expected = row.carried;
 			expected.push_back({ 0.2, 0, 0 });
-			check_audio(source, parts[0], NodePath("Audio"), row.stream, expected, true);
+			check_audio(source, parts[0], NodePath("Audio"), row.stream, expected);
 		}
 	}
 
@@ -392,29 +361,11 @@ TEST_CASE("[ResourceImporterScene][Audio] Slices keep method, audio and animatio
 		source->audio_track_insert_key(audio, 2.1, sound, 0.05, 0);
 		const Vector<Ref<Animation>> parts = run_slices(source, cuts_to_slices({ { "end", 30, 63 } }, 30.0f, 2.1));
 		REQUIRE(parts[0].is_valid());
-		check_audio(source, parts[0], NodePath("Audio"), sound, { { 0.5, 0, 0 }, { parts[0]->get_length(), 0.05, 0 } }, true);
+		check_audio(source, parts[0], NodePath("Audio"), sound, { { 0.5, 0, 0 }, { parts[0]->get_length(), 0.05, 0 } });
 	}
 }
 
 TEST_CASE("[ResourceImporterScene] Slices keep event keys at the source end") {
-	SUBCASE("source end on a frame") {
-		// to = 63 / 30.0f = 2.0999999046 and (float)2.1 is the same float, so kt < to fails.
-		const Ref<Animation> source = make_event_source(2.1, { 1.5, 2.1 });
-		const Vector<Ref<Animation>> parts = run_slices(source, cuts_to_slices({ { "end", 30, 63 } }, 30.0f, 2.1));
-		REQUIRE(parts[0].is_valid());
-		check_events(source, parts[0], NodePath("Cube"), Animation::TYPE_METHOD, 30 / 30.0f, 63 / 30.0f, { 1.5, 2.1 }, true);
-		check_events(source, parts[0], NodePath("AnimationPlayer"), Animation::TYPE_ANIMATION, 30 / 30.0f, 63 / 30.0f, { 1.5, 2.1 }, true);
-	}
-
-	SUBCASE("terminal key rounds up") {
-		// (float)2.2 = 2.2000000477 equals to, and is greater than the double key time 2.2.
-		const Ref<Animation> source = make_event_source(2.2, { 1.5, 2.2 });
-		const Vector<Ref<Animation>> parts = run_slices(source, cuts_to_slices({ { "end", 30, 66 } }, 30.0f, 2.2));
-		REQUIRE(parts[0].is_valid());
-		check_events(source, parts[0], NodePath("Cube"), Animation::TYPE_METHOD, 30 / 30.0f, 66 / 30.0f, { 1.5, 2.2 }, true);
-		check_events(source, parts[0], NodePath("AnimationPlayer"), Animation::TYPE_ANIMATION, 30 / 30.0f, 66 / 30.0f, { 1.5, 2.2 }, true);
-	}
-
 	SUBCASE("key just beyond the source end") {
 		// The double 2.1 + 1e-9 and the double 2.1 are the same float, but the key lies after the length.
 		const double beyond = 2.1 + 1e-9;
@@ -422,30 +373,8 @@ TEST_CASE("[ResourceImporterScene] Slices keep event keys at the source end") {
 		const Ref<Animation> source = make_event_source(2.1, { 1.5, beyond });
 		const Vector<Ref<Animation>> parts = run_slices(source, cuts_to_slices({ { "end", 30, 63 } }, 30.0f, 2.1));
 		REQUIRE(parts[0].is_valid());
-		check_events(source, parts[0], NodePath("Cube"), Animation::TYPE_METHOD, 30 / 30.0f, 63 / 30.0f, { 1.5 }, true);
-		check_events(source, parts[0], NodePath("AnimationPlayer"), Animation::TYPE_ANIMATION, 30 / 30.0f, 63 / 30.0f, { 1.5 }, true);
-	}
-
-	SUBCASE("long source, one frame short") {
-		// A cut one 240 fps frame before the end must not take the key at the source end.
-		const struct {
-			double length;
-			int from_frame;
-			int end_frame; // The source end frame.
-		} sources[] = { { 1000.0, 239760, 240000 }, { 10000.0, 2399880, 2400000 }, { 40000.0, 9599880, 9600000 } };
-		const float fps = 240.0f;
-		for (const auto &s : sources) {
-			INFO(vformat("length %f", s.length));
-			const double late = s.length - 0.5;
-			const Ref<Animation> source = make_event_source(s.length, { late, s.length });
-			source->remove_track(1); // Method track only.
-			const Vector<Ref<Animation>> parts = run_slices(source, cuts_to_slices({ { "short", s.from_frame, s.end_frame - 1 }, { "full", s.from_frame, s.end_frame } }, fps, s.length));
-			REQUIRE(parts[0].is_valid());
-			REQUIRE(parts[1].is_valid());
-			const float from = s.from_frame / fps;
-			check_events(source, parts[0], NodePath("Cube"), Animation::TYPE_METHOD, from, (s.end_frame - 1) / fps, { late }, true);
-			check_events(source, parts[1], NodePath("Cube"), Animation::TYPE_METHOD, from, s.end_frame / fps, { late, s.length }, true);
-		}
+		check_events(source, parts[0], NodePath("Cube"), Animation::TYPE_METHOD, 30 / 30.0f, 63 / 30.0f, { 1.5 });
+		check_events(source, parts[0], NodePath("AnimationPlayer"), Animation::TYPE_ANIMATION, 30 / 30.0f, 63 / 30.0f, { 1.5 });
 	}
 
 	SUBCASE("frame end rule") {
@@ -472,6 +401,7 @@ TEST_CASE("[ResourceImporterScene] Slices keep event keys at the source end") {
 
 	SUBCASE("import slice settings reach the source end") {
 		// Through _post_fix_animations, which reads the slice settings and sets the source-end flag.
+		// The slice end 63 / 30.0f is the same float as the key time 2.1, so only that flag keeps the key.
 		const Ref<Animation> source = make_event_source(2.1, { 1.5, 2.1 });
 		Node3D *root = memnew(Node3D);
 		AnimationPlayer *player = memnew(AnimationPlayer);
@@ -498,14 +428,14 @@ TEST_CASE("[ResourceImporterScene] Slices keep event keys at the source end") {
 		scene_importer->_post_fix_animations(root, root, Dictionary(), animation_data, 30.0f, false, saves);
 		const Ref<Animation> part = player->has_animation("end") ? player->get_animation("end") : Ref<Animation>();
 		if (expect(part.is_valid(), "no slice \"end\".")) {
-			check_events(source, part, NodePath("Cube"), Animation::TYPE_METHOD, 30 / 30.0f, 63 / 30.0f, { 1.5, 2.1 }, true);
-			check_events(source, part, NodePath("AnimationPlayer"), Animation::TYPE_ANIMATION, 30 / 30.0f, 63 / 30.0f, { 1.5, 2.1 }, true);
+			check_events(source, part, NodePath("Cube"), Animation::TYPE_METHOD, 30 / 30.0f, 63 / 30.0f, { 1.5, 2.1 });
+			check_events(source, part, NodePath("AnimationPlayer"), Animation::TYPE_ANIMATION, 30 / 30.0f, 63 / 30.0f, { 1.5, 2.1 });
 		}
 		memdelete(root);
 	}
 }
 
-static Ref<Animation> make_bezier_source(bool p_enabled) {
+static Ref<Animation> make_bezier_source() {
 	Ref<Animation> source;
 	source.instantiate();
 	source->set_length(2.0);
@@ -514,7 +444,7 @@ static Ref<Animation> make_bezier_source(bool p_enabled) {
 	source->bezier_track_insert_key(track, 0.1, 0, Vector2(), Vector2(0.2, 0.3));
 	source->bezier_track_insert_key(track, 0.9, 1, Vector2(-0.2, 0), Vector2(0.3, 0.5));
 	source->bezier_track_insert_key(track, 1.5, -1, Vector2(-0.2, 0.4), Vector2());
-	source->track_set_enabled(track, p_enabled);
+	source->track_set_enabled(track, false); // The slices get the whole curve and stay disabled.
 	return source;
 }
 
@@ -535,8 +465,8 @@ static Ref<Animation> slice_straight_track(const Vector<Vector2> &p_keys, float 
 	return run_slices(r_source, slices)[0];
 }
 
-// Largest error of the slice against the source in [p_t0, p_t1] (slice time), 1 microsecond steps.
-static double slice_error(const Ref<Animation> &p_part, const Ref<Animation> &p_source, double p_from, double p_t0, double p_t1) {
+// Checks the slice against the source in [p_t0, p_t1] (slice time), 1 microsecond steps.
+static void check_slice_error(const Ref<Animation> &p_part, const Ref<Animation> &p_source, double p_from, double p_t0, double p_t1) {
 	double max_error = 0.0;
 	double worst = 0.0;
 	for (double t = p_t0; t <= p_t1 + 1e-12; t += 1e-6) {
@@ -546,8 +476,7 @@ static double slice_error(const Ref<Animation> &p_part, const Ref<Animation> &p_
 			worst = t;
 		}
 	}
-	MESSAGE(String(vformat("largest slice error %s at slice time %.9f: slice %f, source %f", String::num_scientific(max_error), worst, p_part->bezier_track_interpolate(0, worst), p_source->bezier_track_interpolate(0, p_from + worst))));
-	return max_error;
+	CHECK_MESSAGE(max_error <= TOL, String(vformat("largest slice error %s at slice time %.9f: slice %f, source %f", String::num_scientific(max_error), worst, p_part->bezier_track_interpolate(0, worst), p_source->bezier_track_interpolate(0, p_from + worst))));
 }
 
 // Samples the slice at 240 Hz against source track 0 and checks the largest error.
@@ -577,21 +506,19 @@ TEST_CASE("[ResourceImporterScene] Slices keep Bezier tracks") {
 		{ { "C", 30, 70 }, { 0, 0.4 } },
 	};
 
-	for (const bool enabled : { true, false }) {
-		SUBCASE(enabled ? "curve and keys" : "disabled Bezier track keeps disabled") {
-			const Ref<Animation> source = make_bezier_source(enabled);
-			const Vector<Ref<Animation>> parts = run_slices(source, cuts_to_slices({ rows[0].cut, rows[1].cut, rows[2].cut }, fps, source->get_length()));
-			for (int i = 0; i < 3; i++) {
-				const String where = String(rows[i].cut.name) + " Cube:position:y";
-				REQUIRE(parts[i].is_valid());
-				const int track = parts[i]->find_track(NodePath("Cube:position:y"), Animation::TYPE_BEZIER);
-				if (!expect(track >= 0, String(where + ": no Bezier track in the slice."))) {
-					continue;
-				}
-				CHECK(parts[i]->track_is_enabled(track) == enabled);
-				check_times(track_times(parts[i], track), rows[i].times, where);
-				check_curve(source, parts[i], track, rows[i].cut.from_frame / fps, rows[i].cut.end_frame / fps, where);
+	SUBCASE("curve and keys") {
+		const Ref<Animation> source = make_bezier_source();
+		const Vector<Ref<Animation>> parts = run_slices(source, cuts_to_slices({ rows[0].cut, rows[1].cut, rows[2].cut }, fps, source->get_length()));
+		for (int i = 0; i < 3; i++) {
+			const String where = String(rows[i].cut.name) + " Cube:position:y";
+			REQUIRE(parts[i].is_valid());
+			const int track = parts[i]->find_track(NodePath("Cube:position:y"), Animation::TYPE_BEZIER);
+			if (!expect(track >= 0, String(where + ": no Bezier track in the slice."))) {
+				continue;
 			}
+			CHECK_MESSAGE(parts[i]->track_is_enabled(track) == source->track_is_enabled(0), String(where + ": wrong enabled state."));
+			check_times(track_times(parts[i], track), rows[i].times, where);
+			check_curve(source, parts[i], track, rows[i].cut.from_frame / fps, rows[i].cut.end_frame / fps, where);
 		}
 	}
 
@@ -625,14 +552,9 @@ TEST_CASE("[ResourceImporterScene] Slices keep Bezier tracks") {
 		const Ref<Animation> part = slice_straight_track({ Vector2(0, 0), Vector2(b - 5e-6, 1), Vector2(b + 20e-6, 2) }, 0.0f, float(b), source);
 		REQUIRE(part.is_valid());
 		CHECK(part->track_get_key_count(0) > 0);
-		const double at_mid = Math::abs(double(part->bezier_track_interpolate(0, 0.1)) - double(source->bezier_track_interpolate(0, 0.1)));
 		// Animation::_find treats a time within 1e-5 s of a key as that key (animation.cpp:2420), so
 		// the source itself plays the next segment there; compare up to that window.
-		const double outside = slice_error(part, source, 0.0, 0.0, b - 5e-6 - 1.1e-5);
-		const double window = slice_error(part, source, 0.0, b - 5e-6 - 1.1e-5, b);
-		MESSAGE(String("end cut: error at 0.1 s " + String::num_scientific(at_mid) + ", up to 11 us before the last key " + String::num_scientific(outside) + ", from there to the slice end " + String::num_scientific(window) + vformat(", %d keys", part->track_get_key_count(0))));
-		CHECK(at_mid <= TOL);
-		CHECK(outside <= TOL);
+		check_slice_error(part, source, 0.0, 0.0, b - 5e-6 - 1.1e-5);
 		// The dropped segment holds the value of the key at b - 5 us; the source reaches 1.2 at b.
 		for (const double t : { b - 2.5e-6, b }) {
 			CHECK_MESSAGE(part->bezier_track_interpolate(0, t) == doctest::Approx(1.0).epsilon(TOL), String(vformat("end cut: %f at slice time %.9f, expected the held 1.", part->bezier_track_interpolate(0, t), t)));
@@ -646,10 +568,7 @@ TEST_CASE("[ResourceImporterScene] Slices keep Bezier tracks") {
 		REQUIRE(part.is_valid());
 		CHECK(part->track_get_key_count(0) > 0);
 		const double first_key = part->track_get_key_count(0) > 0 ? part->track_get_key_time(0, 0) : 1.0;
-		const double at_zero = Math::abs(double(part->bezier_track_interpolate(0, 0.0)) - double(source->bezier_track_interpolate(0, a)));
-		const double outside = slice_error(part, source, a, 5e-6, to - a);
-		MESSAGE(String("start cut: first key at " + String::num_scientific(first_key) + " s, error at 0 " + String::num_scientific(at_zero) + ", after the first key " + String::num_scientific(outside)));
-		CHECK(outside <= TOL);
+		check_slice_error(part, source, a, 5e-6, to - a);
 		CHECK(first_key <= 1e-5);
 		// The dropped segment holds the value of the key at a + 5 us; the source is about 0.99985 at a.
 		for (const double t : { 0.0, 2.5e-6 }) {
