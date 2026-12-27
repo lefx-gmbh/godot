@@ -4011,7 +4011,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 
 				if (inst->decals_count > 0) {
 					GLES3::TextureStorage *texture_storage = GLES3::TextureStorage::get_singleton();
-					uint64_t current_frame = RSG::rasterizer->get_frame_number();
+					uint64_t current_pass = get_scene_pass();
 					uint32_t decals[2] = { 0xFFFFFFFF, 0xFFFFFFFF };
 
 					uint32_t idx = 0;
@@ -4019,7 +4019,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 						uint32_t ofs = idx < 4 ? 0 : 1;
 						uint32_t shift = (idx & 0x3) << 3;
 						uint32_t mask = ~(0xFF << shift);
-						if (texture_storage->get_decal_last_pass(inst->decals[d]) == current_frame) {
+						if (texture_storage->get_decal_last_pass(inst->decals[d]) == current_pass) {
 							decals[ofs] &= mask;
 							decals[ofs] |= uint32_t(texture_storage->get_decal_map(inst->decals[d])) << shift;
 							idx++;
