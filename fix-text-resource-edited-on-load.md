@@ -19,7 +19,7 @@ File: `scene/resources/resource_format_text.cpp`.
 
 ## Open pull request for Godot
 
-[#124237](https://github.com/godotengine/godot/pull/124237) by ALiwoto is open (27 December 2026). It has the same change in the loader. It also clears the mark when the editor loads a file again because it changed on disk. We left that part out, because it makes the lost edit in "Limits" occur one save earlier.
+[#124237](https://github.com/godotengine/godot/pull/124237) by ALiwoto is open (27 December 2026). It has the same change in the loader. It also clears the mark when the editor loads a file again because it changed on disk. We left that part out. With it, the next save does not write the file, and the edit in "Limits" is lost one save earlier.
 
 We found no Godot issue for this problem.
 
@@ -41,7 +41,7 @@ One scene uses four files: a `.tres` with an inner material, the same written by
 ## Limits
 
 - **A file that changes on disk while the editor is open is still written once**, at the next scene save. This also occurs for a `.tres` file without an inner resource.
-- **An edit can be lost after such a change on disk.** This is another fault in Godot. We saw it on the official 4.7.2 build too, and this fix does not change it. The steps: a `.tres` file changes on disk and the editor loads it again, you save, you edit the inner resource, you save again. The last save writes the file without your edit, and there is no message. To avoid this, restart the editor after the file changed on disk. If you edit before the first save, the edit is not lost.
+- **On `fix/text-resource-edited-on-load` alone, an edit can be lost after such a change on disk.** This is another fault in Godot, and the official 4.7.2 build has it too. Another fix removes it: [Edits are saved after a resource file changed on disk](fix-lost-edit-after-reload.md). `fixes/master`, `fixes/4.8` and `fixes/4.7` have both.
 
 ## Tests
 
