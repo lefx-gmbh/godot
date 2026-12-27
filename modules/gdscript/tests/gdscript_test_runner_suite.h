@@ -108,6 +108,7 @@ extends RefCounted
 @export var untouched: Array[String] = ["default"]
 @export var typed_empty: Array[Color] = []
 @export var typed_none: Array[int]
+@export var plain: Array = []
 )");
 	Ref<RefCounted> object = memnew(RefCounted);
 	Ref<RefCounted> other = memnew(RefCounted);
@@ -142,7 +143,7 @@ extends RefCounted
 		CHECK_EQ(object->get("floats"), Variant(PackedFloat32Array({ 0.1f, 3.0f })));
 	}
 
-	SUBCASE("A packed array for a typed array is not used, as in a running script") {
+	SUBCASE("A packed array is only used for an array without an element type, as in a running script") {
 		Ref<RefCounted> running = memnew(RefCounted);
 		CHECK_EQ(gdscript->reload(), OK);
 		running->set_script_instance(gdscript->instance_create(running.ptr()));
@@ -152,9 +153,11 @@ extends RefCounted
 			target->set("untouched", PackedStringArray({ "value" }));
 			target->set("typed_empty", PackedColorArray({ Color(1, 0, 0) }));
 			target->set("typed_none", PackedStringArray({ "value" }));
+			target->set("plain", PackedStringArray({ "value" }));
 			CHECK_EQ(target->get("untouched"), Variant(Array({ "default" })));
 			CHECK_EQ(target->get("typed_empty"), Variant(Array()));
 			CHECK_EQ(target->get("typed_none"), Variant(Array()));
+			CHECK_EQ(target->get("plain"), Variant(Array({ "value" })));
 		}
 	}
 
@@ -226,7 +229,10 @@ static String get_stored_properties(Node *p_root, int p_node) {
 }
 
 TEST_CASE("[Modules][GDScript][Editor] Scenes do not override a plain array that their base scene stores for a packed array") {
+	// With the editor hint, init() connects signals that finish() keeps connected. The next test that calls it would print errors.
+	Engine::get_singleton()->set_editor_hint(false);
 	GDScriptLanguage::get_singleton()->init();
+	Engine::get_singleton()->set_editor_hint(true);
 	const bool scripting_enabled = ScriptServer::is_scripting_enabled();
 	ScriptServer::set_scripting_enabled(false); // As in the editor. Scripts without `@tool` get placeholders.
 

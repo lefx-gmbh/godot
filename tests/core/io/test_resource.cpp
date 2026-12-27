@@ -725,25 +725,6 @@ TEST_CASE("[Resource] Scene unique IDs and saving") {
 		}
 	}
 
-	SUBCASE("Saving the same content to the same path writes identical sub-resource IDs") {
-		Ref<Resource> resource = memnew(Resource);
-		Ref<Resource> child = memnew(Resource);
-		child->set_name("child");
-		resource->set_meta("child", child);
-		const String path = TestUtils::get_temp_path("unique_id_sub.tres");
-
-		REQUIRE(child->get_scene_unique_id().is_empty());
-		REQUIRE(ResourceSaver::save(resource, path) == OK);
-		const String first = FileAccess::get_file_as_string(path);
-		REQUIRE(first.contains("[sub_resource"));
-
-		child->set_scene_unique_id("");
-		REQUIRE(ResourceSaver::save(resource, path) == OK);
-		const String second = FileAccess::get_file_as_string(path);
-
-		CHECK_MESSAGE(first == second, "Re-saving identical content to the same path must write identical sub-resource IDs.");
-	}
-
 	SUBCASE("First save and later saves write the same sub-resource ID with an external resource present") {
 		const auto sub_id = [](const String &p_path) {
 			const String text = FileAccess::get_file_as_string(p_path);

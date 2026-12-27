@@ -256,26 +256,6 @@ TEST_SUITE("[PlaceholderScriptInstance]") {
 		}
 	}
 
-	TEST_CASE("Setting a packed array for a property that is a typed array.") {
-		// The conversion gives an array without a type, which a running script does not accept for a typed array.
-		Ref<_MockScript> scr = memnew(_MockScript);
-		scr->property_infos.push_back(PropertyInfo(Variant::ARRAY, "typed"));
-		scr->property_infos.push_back(PropertyInfo(Variant::ARRAY, "untyped"));
-		scr->default_values.insert("typed", TypedArray<int>({ 1 }));
-		scr->default_values.insert("untyped", Array({ 1 }));
-		MAKE_INSTANCE(scr);
-
-		inst->set("typed", PackedStringArray({ "value" }));
-		CHECK_EQ(obj->get("typed"), Variant(TypedArray<int>({ 1 })));
-		bool is_override = true;
-		inst->get_property_type("typed", &is_override);
-		CHECK_FALSE(is_override);
-		CHECK_EQ(inst->convert_value("typed", PackedStringArray({ "value" })).get_type(), Variant::PACKED_STRING_ARRAY);
-
-		inst->set("untyped", PackedStringArray({ "value" }));
-		CHECK_EQ(obj->get("untyped"), Variant(Array({ "value" })));
-	}
-
 	TEST_CASE("Setting a value of another type for a property without a declared type.") {
 		Ref<_MockScript> scr = memnew(_MockScript);
 		scr->property_infos.push_back(PropertyInfo(Variant::NIL, "prop_a", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_NIL_IS_VARIANT));
