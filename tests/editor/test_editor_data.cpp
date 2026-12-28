@@ -36,9 +36,7 @@ TEST_FORCE_LINK(test_editor_data)
 
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
-#include "core/io/resource_saver.h"
 #include "editor/editor_data.h"
-#include "scene/2d/node_2d.h"
 #include "scene/resources/packed_scene.h"
 #include "tests/editor/test_scene_inheritance_fixtures.h"
 #include "tests/test_utils.h"
