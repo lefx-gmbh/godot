@@ -1066,15 +1066,21 @@ Error FBXDocument::_parse_images(Ref<FBXState> p_state) {
 			data.resize(int(fbx_texture_file.content.size));
 			memcpy(data.ptrw(), fbx_texture_file.content.data, fbx_texture_file.content.size);
 		} else {
-			String base_dir = p_state->get_base_path();
-			Ref<Texture2D> texture = ResourceLoader::load(_get_texture_path(base_dir, path), "Texture2D");
-			if (texture.is_valid()) {
-				p_state->images.push_back(texture);
-				p_state->source_images.push_back(texture->get_image());
-				continue;
+			const String texture_path = _get_texture_path(p_state->get_base_path(), path);
+			if (!texture_path.is_empty()) {
+				path = texture_path;
 			}
-			// Fallback to loading as byte array.
-			data = FileAccess::get_file_as_bytes(path);
+			if (ResourceLoader::exists(path)) {
+				Ref<Texture2D> texture = ResourceLoader::load(path, "Texture2D");
+				if (texture.is_valid()) {
+					p_state->images.push_back(texture);
+					p_state->source_images.push_back(texture->get_image());
+					continue;
+				}
+			}
+			// Fallback to loading as byte array. The warning below reports a failure.
+			Error err;
+			data = FileAccess::get_file_as_bytes(path, &err);
 			if (data.is_empty()) {
 				WARN_PRINT(vformat("FBX: Image index '%d' couldn't be loaded from path: %s because there was no data to load. Skipping it.", texture_i, path));
 				p_state->images.push_back(Ref<Texture2D>()); // Placeholder to keep count.
