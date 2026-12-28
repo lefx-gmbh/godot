@@ -62,6 +62,7 @@ Each fix has a page with the problem, the cause, the Godot issues we measured, a
 | [Detach Script keeps the values of a custom type](fix-detach-script-values.md) | #120143 | `fix/detach-script-values` |
 | [A NodePath to a property survives moving its node](fix-nodepath-subnames.md) | #122468 | `fix/nodepath-subnames` |
 | [FBX import respects `animation/import=false`](fix-fbx-animation-import-option.md) | none found | `fix/fbx-animation-import-option` |
+| [FBX files loaded at run time keep their external images](fix-fbx-external-images.md) | none found | `fix/fbx-external-images` |
 | [Directional lightmaps get the full bounce light](fix-lightmap-sh-bounce.md) | none found | `fix/lightmap-sh-bounce` |
 | [Soft sun shadows stay dark when the sun is low](fix-directional-soft-shadow-leak.md) | #63610 | `fix/directional-soft-shadow-leak` |
 | [Compatibility: multiply-blended materials are not scaled by exposure](fix-compat-multiply-exposure.md) | none found | `fix/compat-multiply-exposure` |
