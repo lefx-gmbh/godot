@@ -1,0 +1,18 @@
+; FBX 7.4.0 project file
+FBXHeaderExtension:  {
+	FBXHeaderVersion: 1003
+	FBXVersion: 7400
+}
+Objects:  {
+	Model: 1, "Model::Node", "Null" {
+	}
+	Texture: 1000, "Texture::Missing", "" {
+		RelativeFilename: "missing.png"
+	}
+	Texture: 2000, "Texture::Found", "" {
+		RelativeFilename: "icon.png"
+	}
+}
+Connections:  {
+	C: "OO",1,0
+}
