@@ -24,9 +24,9 @@ No Godot issue found. We measured the behavior itself: a 20 m white plane under 
 | `fixes/4.7` without the fix | 0.81 |
 | `fixes/4.7` | 0.97 |
 
-The non-directional value is 1.00 on all builds, which is the exact value for this case. `fixes/master` and `fixes/4.8` also have the fix [Baked lightmaps keep light out of closed corners](https://github.com/lefx-gmbh/godot/blob/fixes/master/fix-lightmap-leaks-seams.md), which changes the lightmapper too. `fixes/4.7` does not have it. We did not measure `fixes/master` and `fixes/4.8` separately. The lightmapper code of `fixes/4.7` without the fix is the same as in `4.7.2-stable`.
+The non-directional value is 1.00 on all builds, which is the exact value for this case. `fixes/master`, `fixes/4.8` and `fixes/4.7` also have the fix [Baked lightmaps keep light out of closed corners](https://github.com/lefx-gmbh/godot/blob/fixes/master/fix-lightmap-leaks-seams.md), which changes the lightmapper too. We measured `fixes/4.7` with and without that fix, and the value is 0.97 in both cases. We did not measure `fixes/master` and `fixes/4.8` separately. The lightmapper code of `fixes/4.7` without both fixes is the same as in `4.7.2-stable`.
 
-We also measured the fix with our own test scenes, on a build with the same lightmapper code on an earlier Godot `master` commit. Godot changed no lightmapper file between the two commits. With other sky shapes and a tilted plane, the ratio is between 0.95 and 1.02. Before the fix it was between 0.81 and 1.05. Scenes with only a baked sun do not change.
+We also measured the fix with our own test scenes, on a build with the same lightmapper code on an earlier Godot `master` commit. Godot changed no lightmapper file between the two commits. With other sky shapes and a tilted plane, the ratio is between 0.95 and 1.02. On `fixes/4.7` it is between 0.93 and 1.07. Before the fix it was between 0.81 and 1.05. Scenes with only a baked sun do not change.
 
 We measured on an NVIDIA GeForce RTX 3070 (driver 610.74, and 610.88 for `fixes/4.7`), which rounds toward zero on this store. On a driver that rounds to the nearest value, we expect a smaller change. We did not measure that.
 
