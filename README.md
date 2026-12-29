@@ -63,6 +63,7 @@ Each fix has a page with the problem, the cause, the Godot issues we measured, a
 | [A NodePath to a property survives moving its node](fix-nodepath-subnames.md) | #122468 | `fix/nodepath-subnames` |
 | [FBX import respects `animation/import=false`](fix-fbx-animation-import-option.md) | none found | `fix/fbx-animation-import-option` |
 | [FBX files loaded at run time keep their external images](fix-fbx-external-images.md) | none found | `fix/fbx-external-images` |
+| [Baked lightmaps keep light out of closed corners](fix-lightmap-leaks-seams.md) | #117468 | `fix/lightmap-leaks-seams` |
 | [Directional lightmaps get the full bounce light](fix-lightmap-sh-bounce.md) | none found | `fix/lightmap-sh-bounce` |
 | [Soft sun shadows stay dark when the sun is low](fix-directional-soft-shadow-leak.md) | #63610 | `fix/directional-soft-shadow-leak` |
 | [Compatibility: multiply-blended materials are not scaled by exposure](fix-compat-multiply-exposure.md) | none found | `fix/compat-multiply-exposure` |
